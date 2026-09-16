@@ -16,6 +16,7 @@ data Interval a
   | Interval a a
   deriving (Eq, Show)
 
+
 instance Functor Interval where
   -- fmap :: (a -> b) -> f a -> f b
   fmap _ Bottom = Bottom
@@ -27,30 +28,42 @@ type Transitions = Map Label [(Trans, Label)]
 
 class Lattice a where
   bottom :: a
-  top :: a
   join :: a -> a -> a    -- ⊔, merge predecessors
   leq :: a -> a -> Bool -- ⊑, fixpoint termination
 
 
 instance (Ord a, Bounded a) => Lattice (Interval a) where
   bottom = Bottom
-  top = Interval minBound maxBound        -- needs Bounded a
 
   join Bottom y = y
   join x Bottom = x
   join (Interval lo1 hi1) (Interval lo2 hi2) =
     Interval (min lo1 lo2) (max hi1 hi2)      -- needs Ord a
-  -- leq Bottom _ = True
-  -- leq _ Bottom = False
-  -- leq (Interval lo1 hi1) (Interval lo2 hi2) =
-  --   lo2 <= lo1 && hi1 <= hi2                  -- needs Ord a
+  
+  leq Bottom _ = True
+  leq _ Bottom = False
+  leq (Interval lo1 hi1) (Interval lo2 hi2) =
+    lo2 <= lo1 && hi1 <= hi2                  -- needs Ord a
 
--- Make Interval a lattice
+
+newtype BitValues = BitValues [(Bool, Bool)]
+
+instance Lattice BitValues where
+  bottom = BitValues []
+
+  join x y = BitValues $ zip newIs1Bits newUnknownBits
+    where
+      newIs1Bits = map (uncurry (&&)) $ zip (is1Bits x) (is1Bits y)
+      newUnknownBits =
+        let is1BitsDisagree = map (\ (a, b) -> not $ (a && b) || (not a && not b)) $ zip (is1Bits x) (is1Bits y)
+        in map (uncurry (||)) $ zip is1BitsDisagree $ map (uncurry (||)) $ zip (unknownBits x) (unknownBits y)
+
+  leq x y = join x y == y
 
 data State =
   State
     { regs :: Map Reg (Interval64)
-    , mem  :: Map Int (Interval8)   -- 0 .. 511
+    , mem  :: Map Int BitValues   -- 0 .. 511
     -- TODO mem should use 8bit bitmask
     }
   deriving (Eq, Show)
@@ -99,7 +112,7 @@ bigUnion :: [State] -> State
 bigUnion = undefined
 
 step :: [(Trans, Label)] -> State -> State
-step transitions state = 
+step _transitions _state = 
   let evaluations = undefined -- map (evaluateTransition state) transitions
   in bigUnion evaluations
 
@@ -123,8 +136,6 @@ No binary ops can be neither 8bit nor 16bit.
 Only unary op Neg can be 16bit (all others can be neither).
  -}
 
-newtype BitValues = BitValues [(Bool, Bool)]
-
 is1 :: BitValues -> [Bool]
 is1 (BitValues bvals) = map fst bvals
 
@@ -132,14 +143,25 @@ isUnknown :: BitValues -> [Bool]
 isUnknown (BitValues bvals) = map snd bvals
 
 interval64ToBitValues :: Interval64 -> BitValues
-interval64ToBitValues Bottom = BitValues [] -- I am not sure about this
+interval64ToBitValues Bottom = BitValues [] -- TODO Figure out what is the bottom for BitValues and or how to handle errors in general across these functions
 interval64ToBitValues (Interval lowerBound upperBound) =
-  -- Rasmus take:
-  -- Hvis den mest significant bit er forskellig på lower og upper bound kan vi ingenting vide. Ellers kan vi:
-  -- Find forskel på lower og upper bound.
-  -- Oversæt denne til bits.
-  -- Den mest significant bit og alle derunder kan vi intet sige om 
-
+  if (isLowerNeg && isUpperNeg || (not isLowerNeg && not isUpperNeg))
+  then
+    let lowerBoundBits = bitsOf lowerBound
+        upperBoundBits = bitsOf upperBound
+        unknownBits =
+          scanl (\ acc  bit -> acc || bit) True $
+            map (uncurry (/=)) (zip upperBoundBits lowerBoundBits)
+        knownBits = map not unknownBits
+        is1Bits = map (\(upperBit, known) -> if known then upperBit == 1 else False) (zip upperBoundBits knownBits)
+    in BitValues $ zip is1Bits unknownBits
+  else BitValues []
+    where
+      isNegative x = x < 0
+      isLowerNeg = isNegative lowerBound
+      isUpperNeg = isNegative upperBound
+      bitsOf :: Int64 -> [Int64]
+      bitsOf x = reverse [(x `div` 2^i) `mod` 2 | i <- [(0 :: Int64) .. 63]]
 
 bitValuesToInterval64 :: BitValues -> Maybe Interval64
 bitValuesToInterval64 (BitValues bvals) =
@@ -153,7 +175,9 @@ bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
   where
     boolToInteger b = if b then 1 else 0 
     numbits = 1 + length rest
-    bitsToInteger bits = snd $ foldr (\ bit (i, sum) -> (i + 1, sum + bit * 2^i)) (0, 0) bits
+    
+    bitsToInteger :: [Integer] -> Integer
+    bitsToInteger bits = snd $ foldr (\ bit (i, s) -> (i + 1, s + bit * 2^i)) (0 :: Integer, 0) bits
     lowerBound =
       -2^numbits * (boolToInteger $ is1MostSig || isUnknownMostSig) + bitsToInteger lowerBoundRestBits
       where
@@ -162,7 +186,6 @@ bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
       -2^numbits * (boolToInteger is1MostSig) + bitsToInteger upperBoundRestBits
       where
         upperBoundRestBits = map boolToInteger (map (uncurry (||)) rest)
-
 
 -- unpackRegImm :: RegImm -> Int64
 -- unpackRegImm regimm =
