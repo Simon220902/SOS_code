@@ -15,6 +15,12 @@ data Interval a
   = Bottom
   | Interval a a
   deriving (Eq, Show)
+
+instance Functor Interval where
+  -- fmap :: (a -> b) -> f a -> f b
+  fmap _ Bottom = Bottom
+  fmap f (Interval lower upper) = Interval (f lower) (f upper)
+
 type Interval64 = Interval Int64
 type Interval8 = Interval Int8
 type Transitions = Map Label [(Trans, Label)]
@@ -24,7 +30,6 @@ class Lattice a where
   top :: a
   join :: a -> a -> a    -- ⊔, merge predecessors
   leq :: a -> a -> Bool -- ⊑, fixpoint termination
-  leq x y = join x y == y
 
 
 instance (Ord a, Bounded a) => Lattice (Interval a) where
@@ -46,6 +51,7 @@ data State =
   State
     { regs :: Map Reg (Interval64)
     , mem  :: Map Int (Interval8)   -- 0 .. 511
+    -- TODO mem should use 8bit bitmask
     }
   deriving (Eq, Show)
 
@@ -94,12 +100,68 @@ bigUnion = undefined
 
 step :: [(Trans, Label)] -> State -> State
 step transitions state = 
-  let evaluations = map (evaluateTransition state) transitions
+  let evaluations = undefined -- map (evaluateTransition state) transitions
   in bigUnion evaluations
 
 
+{-
+Correctness Observations:
+- R10 is a frame-pointer pointing to the end of the frame. (and per: https://docs.kernel.org/6.3/bpf/instruction-set.html#id3 it cannot ever be overwritten...)
+- Wrt. call there is a choice on whether we want to trust the external function to adhere to the eBPF calling-convention (maybe we should make this an option within our analysis)
+-}
+
+{- 
+  Utilities:
+  - Define bit-mask representation.
+  - Interval64 -> bit-mask
+  - bit-mask -> Interval64
+  - Interval64 -> Interval32 (maybe via. bit-mask -> Interval32)
+
+Obervation:
+only memory ops can be both 8bit and 16bit.
+No binary ops can be neither 8bit nor 16bit.
+Only unary op Neg can be 16bit (all others can be neither).
+ -}
+
+newtype BitValues = BitValues [(Bool, Bool)]
+
+is1 :: BitValues -> [Bool]
+is1 (BitValues bvals) = map fst bvals
+
+isUnknown :: BitValues -> [Bool]
+isUnknown (BitValues bvals) = map snd bvals
+
+interval64ToBitValues :: Interval64 -> BitValues
+interval64ToBitValues Bottom = BitValues [] -- I am not sure about this
+interval64ToBitValues (Interval lowerBound upperBound) =
+  -- Rasmus take:
+  -- Hvis den mest significant bit er forskellig på lower og upper bound kan vi ingenting vide. Ellers kan vi:
+  -- Find forskel på lower og upper bound.
+  -- Oversæt denne til bits.
+  -- Den mest significant bit og alle derunder kan vi intet sige om 
 
 
+bitValuesToInterval64 :: BitValues -> Maybe Interval64
+bitValuesToInterval64 (BitValues bvals) =
+  if length bvals /= 64 then Nothing
+  else Just $ fmap fromInteger $ bitValuesToIntervalK (BitValues bvals)
+
+bitValuesToIntervalK :: BitValues -> Interval Integer 
+bitValuesToIntervalK (BitValues []) = Bottom
+bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
+  Interval lowerBound upperbound
+  where
+    boolToInteger b = if b then 1 else 0 
+    numbits = 1 + length rest
+    bitsToInteger bits = snd $ foldr (\ bit (i, sum) -> (i + 1, sum + bit * 2^i)) (0, 0) bits
+    lowerBound =
+      -2^numbits * (boolToInteger $ is1MostSig || isUnknownMostSig) + bitsToInteger lowerBoundRestBits
+      where
+        lowerBoundRestBits = map boolToInteger (map fst rest)
+    upperbound =
+      -2^numbits * (boolToInteger is1MostSig) + bitsToInteger upperBoundRestBits
+      where
+        upperBoundRestBits = map boolToInteger (map (uncurry (||)) rest)
 
 
 -- unpackRegImm :: RegImm -> Int64
@@ -108,6 +170,7 @@ step transitions state =
 --     R reg -> undefined -- bro hvordan unpacker jeg den her type?
 --     Imm imm -> imm
 
+{-
 evaluateTransition :: State -> (Trans, Label) -> State
 evaluateTransition s Unconditional = s
 evaluateTransition s (NonCF i) = case i of 
@@ -149,3 +212,4 @@ evaluateTransition s (Assert j reg regimm) =
     Jsge -> undefined
     Jslt -> undefined
     Jsle -> undefined
+-}
