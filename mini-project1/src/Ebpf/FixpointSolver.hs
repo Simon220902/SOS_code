@@ -187,6 +187,77 @@ bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
       where
         upperBoundRestBits = map boolToInteger (map (uncurry (||)) rest)
 
+addition :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+addition Bottom y = y
+addition x Bottom = x
+addition (Interval a1 b1) (Interval a2 b2) = 
+  Interval (a1+a2) (b1+b2)
+
+subtraction :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+subtraction Bottom (Interval a b) =  Interval (-a) (-b)
+subtraction x Bottom = x
+subtraction (Interval a1 b1) (Interval a2 b2) = 
+  Interval (a1-b2) (b1-a2)
+
+multiplication :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+multiplication (Interval a1 b1) (Interval a2 b2) = 
+  Interval (a1 * a2) (b1 * b2)
+
+divition :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+multiplication (Interval a1 b1) (Interval a2 b2) = 
+  Interval (a1 / b2) (b1 / a2)
+
+and :: BitValues -> BitValues -> BitValues
+and (BitValues bits1) (BitValues bits2) =
+  let isOnes = map (\(a, b) -> a && b) $ zip isOnes1 isOnes2
+      unknown = map (\(a, b) -> a || b) $ zip unknown1 unknown2
+  in BitValues $ zip isOnes unknown
+  where
+    (isOnes1, unknown1) = unzip bits1
+    (isOnes2, unknown2) = unzip bits2
+
+or :: BitValues -> BitValues -> BitValues
+or (BitValues bits1) (BitValues bits2) =
+  let isOnes = map (\(a, b) -> a || b) $ zip isOnes1 isOnes2
+      unknown = map (\(a, (b, isOne)) -> (a || b) && (not isOne)) $ zip unknown1 $ zip unknown2 isOnes
+  in BitValues $ zip isOnes unknown
+  where
+    (isOnes1, unknown1) = unzip bits1
+    (isOnes2, unknown2) = unzip bits2
+
+lsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+lsh Bottom i = Bottom
+lsh (Interval a b) i = 
+  Interval (a * 2^i) (b * 2^i)
+
+rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+rsh Bottom i = Bottom
+rsh (Interval a b) 0 = (Interval a b)
+rsh (Interval a b) i = 
+  Interval ((a mod 2^(i-1)) / (2^i)) ((b mod 2^(i-1)) / (2^i))
+
+xor :: BitValues -> BitValues -> BitValues
+xor (BitValues bits1) (BitValues bits2) =
+  let isOnes = map (\((isOne1, isZero1), (isOne2, isZero2)) -> isOne1 && isZero2 || isOne2 && isZero1) $ zip (zip isOnes1 isZero1) (zip isOnes2 isZero2)
+      unknown = map (\(a, b) -> a || b) $ zip unknown1 unknown2
+  in BitValues $ zip isOnes unknown
+  where
+    (isOnes1, unknown1) = unzip bits1
+    (isOnes2, unknown2) = unzip bits2
+    isZero1 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes1 unknown1
+    isZero2 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes2 unknown2
+
+arsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+arsh Bottom i = Bottom
+arsh (Interval a1 b1) i =
+  undefined
+
+mod :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+mod Bottom _ = Bottom
+mod _ Bottom = Bottom
+mod (Interval a1 b1) (Interval  a2 b2) =
+  undefined
+
 -- unpackRegImm :: RegImm -> Int64
 -- unpackRegImm regimm =
 --   case regimm of
