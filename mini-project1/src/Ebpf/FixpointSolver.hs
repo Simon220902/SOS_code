@@ -6,7 +6,7 @@ where
 
 import Data.Int (Int64, Int8)
 import Data.Map (Map, empty, insert, insertWith, fromList, findWithDefault)
-import Data.Bits.Extras
+import Data.Bits
 
 import Ebpf.Asm
 import Ebpf.Cfg (CFG, Label, Trans)
@@ -266,15 +266,15 @@ rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 rsh Bottom _ = Bottom
 rsh _ Bottom = Bottom
 rsh (Interval a1 b1) (Interval a2 b2)
-  | a2 < 0 && b2 < 0            = rsh a (Interval (b2 .&. maxBound) (a2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
-  | a2 < 0                      = rsh a (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
-  | a1 >= 0 && b1 >= 0          = Interval (shiftRL a1 -b2) (shiftRL b1 -a2)
-  | b1 < 0 && b1 < 0            = Interval (shiftRL b1 -a2) (shiftRL a1 -b2) -- the smaller number will always become the larger number when shifting negative numbers.
+  | a2 < 0 && b2 < 0            = rsh (Interval a1 b1) (Interval (b2 .&. maxBound) (a2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
+  | a2 < 0                      = rsh (Interval a1 b1) (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
+  | a1 >= 0 && b1 >= 0          = Interval (shiftRL a1 b2) (shiftRL b1 a2)
+  | b1 < 0 && b1 < 0            = Interval (shiftRL b1 a2) (shiftRL a1 b2) -- the smaller number will always become the larger number when shifting negative numbers.
   | otherwise {- a1<0, b1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
 
 
 -- logical right shift helper
---shiftRL :: a -> a -> a
+shiftRL :: (Integral a) => a -> Int -> a
 shiftRL a b = 
   let shiftOnce = 1 + maxBound + shiftR a 1
   in shiftR shiftOnce (b-1)
