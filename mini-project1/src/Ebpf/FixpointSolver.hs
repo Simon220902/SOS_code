@@ -6,10 +6,10 @@ where
 
 import Data.Int (Int64, Int8)
 import Data.Map (Map, empty, insert, insertWith, fromList, findWithDefault)
+import Data.Bits.Extras
 
 import Ebpf.Asm
 import Ebpf.Cfg (CFG, Label, Trans)
-
 
 data Interval a
   = Bottom
@@ -46,7 +46,9 @@ instance (Ord a, Bounded a) => Lattice (Interval a) where
     lo2 <= lo1 && hi1 <= hi2                  -- needs Ord a
 
 
-newtype BitValues = BitValues [(Bool, Bool)]
+newtype BitValues
+  = BitValues [(Bool, Bool)]
+  deriving (Eq, Show)
 
 instance Lattice BitValues where
   bottom = BitValues []
@@ -66,7 +68,7 @@ data State =
     , mem  :: Map Int BitValues   -- 0 .. 511
     -- TODO mem should use 8bit bitmask
     }
-  deriving (Eq, Show)
+  deriving (Eq, Show) 
 
 
 generateTransitions :: CFG -> Transitions
@@ -203,8 +205,8 @@ multiplication :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 multiplication (Interval a1 b1) (Interval a2 b2) = 
   Interval (a1 * a2) (b1 * b2)
 
-divition :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-multiplication (Interval a1 b1) (Interval a2 b2) = 
+division :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+division (Interval a1 b1) (Interval a2 b2) = 
   Interval (a1 / b2) (b1 / a2)
 
 and :: BitValues -> BitValues -> BitValues
@@ -225,17 +227,6 @@ or (BitValues bits1) (BitValues bits2) =
     (isOnes1, unknown1) = unzip bits1
     (isOnes2, unknown2) = unzip bits2
 
-lsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-lsh Bottom i = Bottom
-lsh (Interval a b) i = 
-  Interval (a * 2^i) (b * 2^i)
-
-rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-rsh Bottom i = Bottom
-rsh (Interval a b) 0 = (Interval a b)
-rsh (Interval a b) i = 
-  Interval ((a mod 2^(i-1)) / (2^i)) ((b mod 2^(i-1)) / (2^i))
-
 xor :: BitValues -> BitValues -> BitValues
 xor (BitValues bits1) (BitValues bits2) =
   let isOnes = map (\((isOne1, isZero1), (isOne2, isZero2)) -> isOne1 && isZero2 || isOne2 && isZero1) $ zip (zip isOnes1 isZero1) (zip isOnes2 isZero2)
@@ -247,22 +238,50 @@ xor (BitValues bits1) (BitValues bits2) =
     isZero1 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes1 unknown1
     isZero2 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes2 unknown2
 
+
+modulo :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+modulo Bottom _ = Bottom
+modulo _ Bottom = Bottom
+modulo (Interval a1 b1) (Interval  a2 b2)
+  | a2 < 0 || b2 < 0           = modulo (Interval a1 b1) (Interval (abs a2) (abs b2)) -- we can interpret 
+  | a1 < 0 || b1 < 0           = Interval 0 maxBound -- this case is finnicky, so we're overestimating for now. TODO
+  | abs b1 < a2                = Interval a1 b1
+  | abs b1 < b2                = Interval 0 b1
+  | otherwise                  = Interval 0 (b2-1)
+
+lsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+lsh Bottom _ = Bottom
+lsh _ Bottom = Bottom
+lsh (Interval a b) i = 
+  Interval (a * 2^i) (b * 2^i)
+  
 arsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-arsh Bottom i = Bottom
-arsh (Interval a1 b1) i =
-  undefined
+arsh Bottom _ = Bottom
+arsh _ Bottom = Bottom
+arsh (Interval a b) 0 = Interval a b
+arsh (Interval a b) i = Interval ((a `mod` 2^(i-1)) / (2^i)) ((b `mod` 2^(i-1)) / (2^i))
 
-mod :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-mod Bottom _ = Bottom
-mod _ Bottom = Bottom
-mod (Interval a1 b1) (Interval  a2 b2) =
-  undefined
+-- the ebpf docs say the sign bit on a2 and b2 are masked out, so this is sound.
+rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+rsh Bottom _ = Bottom
+rsh _ Bottom = Bottom
+rsh (Interval a1 b1) (Interval a2 b2)
+  | a2 < 0 && b2 < 0            = rsh a (Interval (b2 .&. maxBound) (a2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
+  | a2 < 0                      = rsh a (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
+  | a1 >= 0 && b1 >= 0          = Interval (shiftRL a1 -b2) (shiftRL b1 -a2)
+  | b1 < 0 && b1 < 0            = Interval (shiftRL b1 -a2) (shiftRL a1 -b2) -- the smaller number will always become the larger number when shifting negative numbers.
+  | otherwise {- a1<0, b1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
 
--- unpackRegImm :: RegImm -> Int64
--- unpackRegImm regimm =
---   case regimm of
---     R reg -> undefined -- bro hvordan unpacker jeg den her type?
---     Imm imm -> imm
+
+-- logical right shift helper
+--shiftRL :: a -> a -> a
+shiftRL a b = 
+  let shiftOnce = 1 + maxBound + shiftR a 1
+  in shiftR shiftOnce (b-1)
+
+
+
+------------------------------------------------------------------------------------------------------------------------
 
 {-
 evaluateTransition :: State -> (Trans, Label) -> State
