@@ -280,7 +280,7 @@ shiftRL a b =
 
 ----- jump comparisons ------
 
-jeq :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jeq :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jeq Bottom _ = Bottom
 jeq _ Bottom = Bottom
 jeq (Interval min1 max1) (Interval min2 max2) 
@@ -289,7 +289,7 @@ jeq (Interval min1 max1) (Interval min2 max2)
   | otherwise    = Interval (max min1 min1) (min max2 max2) -- intersection
 
 -- unsigned
-jgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jgt Bottom _ = Bottom
 jgt _ Bottom = Bottom
 jgt (Interval min1 max1) (Interval min2 max2)
@@ -297,7 +297,7 @@ jgt (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                     -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jge Bottom _ = Bottom
 jge _ Bottom = Bottom
 jge (Interval min1 max1) (Interval min2 max2)
@@ -305,7 +305,7 @@ jge (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jlt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jlt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jlt Bottom _ = Bottom
 jlt _ Bottom = Bottom
 jlt (Interval min1 max1) (Interval min2 max2)
@@ -313,7 +313,7 @@ jlt (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jle Bottom _ = Bottom
 jle _ Bottom = Bottom
 jle (Interval min1 max1) (Interval min2 max2)
@@ -322,12 +322,12 @@ jle (Interval min1 max1) (Interval min2 max2)
 
 
 -- bitwise and?
-jset :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jset :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jset Bottom _ = Bottom
 jset _ Bottom = Bottom
 jset (Interval min1 max1) (Interval min2 max2) = Interval min1 max1 -- we can't realistically gain information here 
 
-jne :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jne :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jne Bottom _ = Bottom
 jne _ Bottom = Bottom
 jne (Interval min1 max1) (Interval min2 max2) 
@@ -336,25 +336,25 @@ jne (Interval min1 max1) (Interval min2 max2)
   | max1 == max2 && min2 == max2                  = Interval min1 (max1 + 1) -- for example, [2,4] != [4,4] -> [2,3]
   | otherwise                                     = Interval min1 max2       -- no info gained
 
-jsgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jsgt Bottom _ = Bottom
 jsgt _ Bottom = Bottom
 jsgt (Interval min1 max1) (Interval min2 max2) = 
   Interval ((max min1 min2) + 1) max1
 
-jsge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jsge Bottom _ = Bottom
 jsge _ Bottom = Bottom
 jsge (Interval min1 max1) (Interval min2 max2) =
   Interval (max min1 min2) max1
 
-jslt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jslt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jslt Bottom _ = Bottom
 jslt _ Bottom = Bottom
 jslt (Interval min1 max1) (Interval min2 max2) =
   Interval min1 ((min max1 max2) - 1)
 
-jsle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jsle Bottom _ = Bottom
 jsle _ Bottom = Bottom
 jsle (Interval min1 max1) (Interval min2 max2) =
