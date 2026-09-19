@@ -271,7 +271,7 @@ rsh (Interval min1 max1) (Interval min2 max2)
   | min1 >= 0 && max1 >= 0          = Interval (shiftRL min1 max2) (shiftRL max1 min2)
   | max1 < 0 && max1 < 0            = Interval (shiftRL max1 min2) (shiftRL min1 max2) -- the smaller number will always become the larger number when shifting negative numbers.
   | otherwise {- min1<0, max1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
-
+z
 -- logical right shift helper, can't get types working correctly
 -- shiftRL :: (Integral a) => a -> Int -> a
 shiftRL a b = 
@@ -360,6 +360,21 @@ jsle _ Bottom = Bottom
 jsle (Interval min1 max1) (Interval min2 max2) =
   Interval min1 (min max1 max2)
 
+
+-- unary negation
+neg :: (Ord a, Bounded a) => Interval a -> Interval as
+neg Bottom = Bottom
+neg (Interval min1 max1) = Interval (-max1) (-min1)
+
+-- to little endian, we basically lose all info
+le :: (Ord a, Bounded a) => Interval a -> Interval as
+le Bottom = Bottom
+le (Interval min1 max1) = Interval minBound maxBound
+
+-- to big endian, we basically lose all info
+be :: (Ord a, Bounded a) => Interval a -> Interval as
+be Bottom = Bottom
+be (Interval min1 max1) = Interval minBound maxBound
 
 ------------------------------------------------------------------------------------------------------------------------
 
