@@ -192,22 +192,22 @@ bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
 addition :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 addition Bottom y = y
 addition x Bottom = x
-addition (Interval a1 b1) (Interval a2 b2) = 
-  Interval (a1+a2) (b1+b2)
+addition (Interval min1 max1) (Interval min2 max2) = 
+  Interval (min1+min2) (max1+max2)
 
 subtraction :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 subtraction Bottom (Interval a b) =  Interval (-a) (-b)
 subtraction x Bottom = x
-subtraction (Interval a1 b1) (Interval a2 b2) = 
-  Interval (a1-b2) (b1-a2)
+subtraction (Interval min1 max1) (Interval min2 max2) = 
+  Interval (min1-max2) (max1-min2)
 
 multiplication :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-multiplication (Interval a1 b1) (Interval a2 b2) = 
-  Interval (a1 * a2) (b1 * b2)
+multiplication (Interval min1 max1) (Interval min2 max2) = 
+  Interval (min1 * min2) (max1 * max2)
 
 division :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-division (Interval a1 b1) (Interval a2 b2) = 
-  Interval (a1 / b2) (b1 / a2)
+division (Interval min1 max1) (Interval min2 max2) = 
+  Interval (min1 / max2) (max1 / min2)
 
 and :: BitValues -> BitValues -> BitValues
 and (BitValues bits1) (BitValues bits2) =
@@ -242,12 +242,12 @@ xor (BitValues bits1) (BitValues bits2) =
 modulo :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 modulo Bottom _ = Bottom
 modulo _ Bottom = Bottom
-modulo (Interval a1 b1) (Interval  a2 b2)
-  | a2 < 0 || b2 < 0           = modulo (Interval a1 b1) (Interval (abs a2) (abs b2)) -- we can interpret 
-  | a1 < 0 || b1 < 0           = Interval 0 maxBound -- this case is finnicky, so we're overestimating for now. TODO
-  | abs b1 < a2                = Interval a1 b1
-  | abs b1 < b2                = Interval 0 b1
-  | otherwise                  = Interval 0 (b2-1)
+modulo (Interval min1 max1) (Interval  min2 max2)
+  | min2 < 0 || max2 < 0           = modulo (Interval min1 max1) (Interval (abs min2) (abs max2)) -- we can interpret 
+  | min1 < 0 || max1 < 0           = Interval minBound maxBound -- this case is finnicky, so we're overestimating for now. TODO
+  | abs max1 < min2                = Interval min1 max1
+  | abs max1 < max2                = Interval 0 max1
+  | otherwise                  = Interval 0 (max2-1)
 
 lsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 lsh Bottom _ = Bottom
@@ -261,24 +261,104 @@ arsh _ Bottom = Bottom
 arsh (Interval a b) 0 = Interval a b
 arsh (Interval a b) i = Interval ((a `mod` 2^(i-1)) / (2^i)) ((b `mod` 2^(i-1)) / (2^i))
 
--- the ebpf docs say the sign bit on a2 and b2 are masked out, so this is sound.
+-- the ebpf docs say the sign bit on min2 and max2 are masked out, so this is sound.
 rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 rsh Bottom _ = Bottom
 rsh _ Bottom = Bottom
-rsh (Interval a1 b1) (Interval a2 b2)
-  | a2 < 0 && b2 < 0            = rsh (Interval a1 b1) (Interval (b2 .&. maxBound) (a2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
-  | a2 < 0                      = rsh (Interval a1 b1) (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
-  | a1 >= 0 && b1 >= 0          = Interval (shiftRL a1 b2) (shiftRL b1 a2)
-  | b1 < 0 && b1 < 0            = Interval (shiftRL b1 a2) (shiftRL a1 b2) -- the smaller number will always become the larger number when shifting negative numbers.
-  | otherwise {- a1<0, b1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
+rsh (Interval min1 max1) (Interval min2 max2)
+  | min2 < 0 && max2 < 0            = rsh (Interval min1 max1) (Interval (max2 .&. maxBound) (min2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
+  | min2 < 0                        = rsh (Interval min1 max1) (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
+  | min1 >= 0 && max1 >= 0          = Interval (shiftRL min1 max2) (shiftRL max1 min2)
+  | max1 < 0 && max1 < 0            = Interval (shiftRL max1 min2) (shiftRL min1 max2) -- the smaller number will always become the larger number when shifting negative numbers.
+  | otherwise {- min1<0, max1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
 
-
--- logical right shift helper
-shiftRL :: (Integral a) => a -> Int -> a
+-- logical right shift helper, can't get types working correctly
+-- shiftRL :: (Integral a) => a -> Int -> a
 shiftRL a b = 
   let shiftOnce = 1 + maxBound + shiftR a 1
   in shiftR shiftOnce (b-1)
 
+----- jump comparisons ------
+
+jeq :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jeq Bottom _ = Bottom
+jeq _ Bottom = Bottom
+jeq (Interval min1 max1) (Interval min2 max2) 
+  | min2 < max1      = Bottom -- non-overlapping ranges
+  | max2 < min1      = Bottom -- non-overlapping ranges
+  | otherwise    = Interval (max min1 min1) (min max2 max2) -- intersection
+
+-- unsigned
+jgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jgt Bottom _ = Bottom
+jgt _ Bottom = Bottom
+jgt (Interval min1 max1) (Interval min2 max2)
+  | min1 >= 0 && min2 >= 0   = jsgt (Interval min1 max1) (Interval min2 max2) -- if they're both positive we can use the signed version
+  | otherwise                = Interval minBound maxBound                     -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
+
+-- unsigned
+jge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jge Bottom _ = Bottom
+jge _ Bottom = Bottom
+jge (Interval min1 max1) (Interval min2 max2)
+  | min1 >= 0 && min2 >= 0   = jsge (Interval min1 max1) (Interval min2 max2)  -- if they're both positive we can use the signed version
+  | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
+
+-- unsigned
+jlt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jlt Bottom _ = Bottom
+jlt _ Bottom = Bottom
+jlt (Interval min1 max1) (Interval min2 max2)
+  | min1 >= 0 && min2 >= 0   = jslt (Interval min1 max1) (Interval min2 max2)  -- if they're both positive we can use the signed version
+  | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
+
+-- unsigned
+jle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jle Bottom _ = Bottom
+jle _ Bottom = Bottom
+jle (Interval min1 max1) (Interval min2 max2)
+  | min1 >= 0 && min2 >= 0   = jsle (Interval min1 max1) (Interval min2 max2)  -- if they're both positive we can use the signed version
+  | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
+
+
+-- bitwise and?
+jset :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jset Bottom _ = Bottom
+jset _ Bottom = Bottom
+jset (Interval min1 max1) (Interval min2 max2) = Interval min1 max1 -- we can't realistically gain information here 
+
+jne :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jne Bottom _ = Bottom
+jne _ Bottom = Bottom
+jne (Interval min1 max1) (Interval min2 max2) 
+  | min1 == max1 && min2 == max2 && min1 == min2  = Bottom                   -- if the values are equal they cannot be not equal
+  | min1 == min2 && min2 == max2                  = Interval (min1 + 1) max1 -- for example [2,4] != [2,2] -> [3,4]
+  | max1 == max2 && min2 == max2                  = Interval min1 (max1 + 1) -- for example, [2,4] != [4,4] -> [2,3]
+  | otherwise                                     = Interval min1 max2       -- no info gained
+
+jsgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsgt Bottom _ = Bottom
+jsgt _ Bottom = Bottom
+jsgt (Interval min1 max1) (Interval min2 max2) = 
+  Interval ((max min1 min2) + 1) max1
+
+jsge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsge Bottom _ = Bottom
+jsge _ Bottom = Bottom
+jsge (Interval min1 max1) (Interval min2 max2) =
+  Interval (max min1 min2) max1
+
+jslt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jslt Bottom _ = Bottom
+jslt _ Bottom = Bottom
+jslt (Interval min1 max1) (Interval min2 max2) =
+  Interval min1 ((min max1 max2) - 1)
+
+jsle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval as
+jsle Bottom _ = Bottom
+jsle _ Bottom = Bottom
+jsle (Interval min1 max1) (Interval min2 max2) =
+  Interval min1 (min max1 max2)
 
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -295,7 +375,7 @@ evaluateTransition s (NonCF i) = case i of
     Over/underflow out of scope for this project
     For difficult ones, where it is hard to know anything, we just conclude Top, (leave it for later).
     Most important thing is to always be sound (except for things that are declared out of scope, or just conclude TOP).
-    EBPF instruction set for reference: https://docs.kernel.org/bpf/standardization/instruction-set.html?fbclid=IwY2xjawUWOdVwZG9mA2V4dG4DYWVtAjExAHNydGMGYXBwX2lkATAAAR6m4sU0K9_QMRFuUQUFrUBvp493XfLm_apPryUdWNj3eXcUExmLalo3MGFihw_aem_22QlZTsjcQ3QsFpGnJPPtA
+    EBPF instruction set for reference: https://docs.kernel.org/bpf/standardization/instruction-set.html?fbclid=IwY2xjawUWOdVwZG9mmin2V4dG4DYWVtAjExAHNydGMGYXBwX2lkATAAAR6m4sU0K9_QMRFuUQUFrUBvp493XfLm_apPryUdWNj3eXcUExmLalo3MGFihw_aem_22QlZTsjcQ3QsFpGnJPPtA
   -}
   (Unary bSize unAlu reg) -> undefined
   (Store bSize reg memoryOffset regimm) -> undefined -- memoryOffset is a (Maybe MemoryOffset)
