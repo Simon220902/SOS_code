@@ -196,18 +196,25 @@ addition (Interval min1 max1) (Interval min2 max2) =
   Interval (min1+min2) (max1+max2)
 
 subtraction :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
-subtraction Bottom (Interval a b) =  Interval (-a) (-b)
+subtraction Bottom (Interval a b) =  Interval (-b) (-a)
 subtraction x Bottom = x
 subtraction (Interval min1 max1) (Interval min2 max2) = 
   Interval (min1-max2) (max1-min2)
 
 multiplication :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
-multiplication (Interval min1 max1) (Interval min2 max2) = 
-  Interval (min1 * min2) (max1 * max2)
+multiplication Bottom _ = Bottom
+multiplication _ Bottom = Bottom
+multiplication (Interval min1 max1) (Interval min2 max2) =
+  Interval (minimum products) (maximum products)
+  where products = [min1*min2, min1*max2, max1*min2, max1*max2]
 
 division :: (Ord a, Bounded a, Integral a) => Interval a -> Interval a -> Interval a
-division (Interval min1 max1) (Interval min2 max2) = 
-  Interval (min1 `div` max2) (max1 `div` min2)
+division Bottom _ = Bottom
+division _ Bottom = Bottom
+division (Interval min1 max1) (Interval min2 max2)
+  | min2 <= 0 && 0 <= max2 = Interval minBound maxBound -- divisor range includes 0, division undefined there; overestimate
+  | otherwise               = Interval (minimum quotients) (maximum quotients)
+  where quotients = [min1 `div` min2, min1 `div` max2, max1 `div` min2, max1 `div` max2]
 
 and :: BitValues -> BitValues -> BitValues
 and (BitValues bits1) (BitValues bits2) =
@@ -243,7 +250,8 @@ modulo :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 modulo Bottom _ = Bottom
 modulo _ Bottom = Bottom
 modulo (Interval min1 max1) (Interval  min2 max2)
-  | min2 < 0 || max2 < 0           = modulo (Interval min1 max1) (Interval (abs min2) (abs max2)) -- we can interpret 
+  | max2 < 0                       = modulo (Interval min1 max1) (Interval (abs max2) (abs min2)) -- divisor fully negative: magnitudes flip order
+  | min2 < 0                       = modulo (Interval min1 max1) (Interval 0 (max (abs min2) (abs max2))) -- divisor straddles zero
   | min1 < 0 || max1 < 0           = Interval minBound maxBound -- this case is finnicky, so we're overestimating for now. TODO
   | abs max1 < min2                = Interval min1 max1
   | abs max1 < max2                = Interval 0 max1
@@ -268,7 +276,7 @@ rsh (Interval min1 max1) (Interval min2 max2)
   | min2 < 0 && max2 < 0            = rsh (Interval min1 max1) (Interval (max2 .&. maxBound) (min2 .&. maxBound)) -- if shift range is negative, apply mask to both and get a new range
   | min2 < 0                        = rsh (Interval min1 max1) (Interval 0 maxBound) -- if shift range is partly negative and passes 0, it can be any positive value after masking
   | min1 >= 0 && max1 >= 0          = Interval (shiftRL min1 max2) (shiftRL max1 min2)
-  | max1 < 0 && max1 < 0            = Interval (shiftRL max1 min2) (shiftRL min1 max2) -- the smaller number will always become the larger number when shifting negative numbers.
+  | min1 < 0 && max1 < 0            = Interval (shiftRL max1 min2) (shiftRL min1 max2) -- the smaller number will always become the larger number when shifting negative numbers.
   | otherwise {- min1<0, max1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
 
 -- logical right shift helper, can't get types working correctly
@@ -276,7 +284,7 @@ shiftRL a b
     | b == 0    = a
     | a >= 0    = a `div` 2^(mask b)
     | b == 1    = mask (a `div` 2)
-    | otherwise = (mask (a `div` 2)) `div` 2^(mask b)
+    | otherwise = (mask (a `div` 2)) `div` 2^(mask (b-1))
   where
     mask c = if c >= 0 then c else (c + maxBound + 1) -- equivalent to masking out the sign bit as per ebpf docs
 
@@ -286,10 +294,10 @@ shiftRL a b
 jeq :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
 jeq Bottom _ = Bottom
 jeq _ Bottom = Bottom
-jeq (Interval min1 max1) (Interval min2 max2) 
-  | min2 < max1      = Bottom -- non-overlapping ranges
+jeq (Interval min1 max1) (Interval min2 max2)
+  | max1 < min2      = Bottom -- non-overlapping ranges
   | max2 < min1      = Bottom -- non-overlapping ranges
-  | otherwise    = Interval (max min1 min1) (min max2 max2) -- intersection
+  | otherwise    = Interval (max min1 min2) (min max1 max2) -- intersection
 
 -- unsigned
 jgt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
@@ -335,14 +343,14 @@ jne _ Bottom = Bottom
 jne (Interval min1 max1) (Interval min2 max2) 
   | min1 == max1 && min2 == max2 && min1 == min2  = Bottom                   -- if the values are equal they cannot be not equal
   | min1 == min2 && min2 == max2                  = Interval (min1 + 1) max1 -- for example [2,4] != [2,2] -> [3,4]
-  | max1 == max2 && min2 == max2                  = Interval min1 (max1 + 1) -- for example, [2,4] != [4,4] -> [2,3]
-  | otherwise                                     = Interval min1 max2       -- no info gained
+  | max1 == max2 && min2 == max2                  = Interval min1 (max1 - 1) -- for example, [2,4] != [4,4] -> [2,3]
+  | otherwise                                     = Interval min1 max1       -- no info gained
 
 jsgt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsgt Bottom _ = Bottom
 jsgt _ Bottom = Bottom
-jsgt (Interval min1 max1) (Interval min2 max2) = 
-  Interval ((max min1 min2) + 1) max1
+jsgt (Interval min1 max1) (Interval min2 max2) =
+  Interval (max min1 (min2 + 1)) max1
 
 jsge :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsge Bottom _ = Bottom
@@ -354,7 +362,7 @@ jslt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jslt Bottom _ = Bottom
 jslt _ Bottom = Bottom
 jslt (Interval min1 max1) (Interval min2 max2) =
-  Interval min1 ((min max1 max2) - 1)
+  Interval min1 (min max1 (max2 - 1))
 
 jsle :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsle Bottom _ = Bottom
