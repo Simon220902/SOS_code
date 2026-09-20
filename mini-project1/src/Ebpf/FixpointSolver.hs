@@ -16,7 +16,6 @@ data Interval a
   | Interval a a
   deriving (Eq, Show)
 
-
 instance Functor Interval where
   -- fmap :: (a -> b) -> f a -> f b
   fmap _ Bottom = Bottom
@@ -55,10 +54,10 @@ instance Lattice BitValues where
 
   join x y = BitValues $ zip newIs1Bits newUnknownBits
     where
-      newIs1Bits = map (uncurry (&&)) $ zip (is1Bits x) (is1Bits y)
+      newIs1Bits = map (uncurry (&&)) $ zip (is1 x) (is1 y)
       newUnknownBits =
-        let is1BitsDisagree = map (\ (a, b) -> not $ (a && b) || (not a && not b)) $ zip (is1Bits x) (is1Bits y)
-        in map (uncurry (||)) $ zip is1BitsDisagree $ map (uncurry (||)) $ zip (unknownBits x) (unknownBits y)
+        let is1BitsDisagree = map (\ (a, b) -> not $ (a && b) || (not a && not b)) $ zip (is1 x) (is1 y)
+        in map (uncurry (||)) $ zip is1BitsDisagree $ map (uncurry (||)) $ zip (isUnknown x) (isUnknown y)
 
   leq x y = join x y == y
 
@@ -80,8 +79,8 @@ generateTransitions cfg =
 emptyState :: State
 emptyState = State
   {
-    regs = fromList [(Reg i, Bottom) | i <- [0..10]] -- Interval64?
-  , mem = fromList [(i, Bottom) | i <- [0..511]] -- Interval8?
+    regs = fromList [(Reg i, Bottom) | i <- [0..10]]
+  , mem = fromList [(i, BitValues []) | i <- [0..511]] -- TODO: What is the bottom value?
   }
 
 lookup' :: Label -> Map Label State -> State
@@ -189,25 +188,26 @@ bitValuesToIntervalK (BitValues ((is1MostSig, isUnknownMostSig) : rest)) =
       where
         upperBoundRestBits = map boolToInteger (map (uncurry (||)) rest)
 
-addition :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+-- TODO I think this might result in bad intervals in case of overflow..
+addition :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 addition Bottom y = y
 addition x Bottom = x
 addition (Interval min1 max1) (Interval min2 max2) = 
   Interval (min1+min2) (max1+max2)
 
-subtraction :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+subtraction :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 subtraction Bottom (Interval a b) =  Interval (-a) (-b)
 subtraction x Bottom = x
 subtraction (Interval min1 max1) (Interval min2 max2) = 
   Interval (min1-max2) (max1-min2)
 
-multiplication :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+multiplication :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 multiplication (Interval min1 max1) (Interval min2 max2) = 
   Interval (min1 * min2) (max1 * max2)
 
-division :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+division :: (Ord a, Bounded a, Integral a) => Interval a -> Interval a -> Interval a
 division (Interval min1 max1) (Interval min2 max2) = 
-  Interval (min1 / max2) (max1 / min2)
+  Interval (min1 `div` max2) (max1 `div` min2)
 
 and :: BitValues -> BitValues -> BitValues
 and (BitValues bits1) (BitValues bits2) =
@@ -239,7 +239,7 @@ xor (BitValues bits1) (BitValues bits2) =
     isZero2 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes2 unknown2
 
 
-modulo :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+modulo :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 modulo Bottom _ = Bottom
 modulo _ Bottom = Bottom
 modulo (Interval min1 max1) (Interval  min2 max2)
@@ -249,20 +249,19 @@ modulo (Interval min1 max1) (Interval  min2 max2)
   | abs max1 < max2                = Interval 0 max1
   | otherwise                  = Interval 0 (max2-1)
 
-lsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+-- Simon question: Why are we doing this on intervals and not bit-intervals? Do we know it will be okay?
+lsh :: (Ord a, Bounded a, Integral a) => Interval a -> a -> Interval a
 lsh Bottom _ = Bottom
-lsh _ Bottom = Bottom
-lsh (Interval a b) i = 
+lsh (Interval a b) i =
   Interval (a * 2^i) (b * 2^i)
-  
-arsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
-arsh Bottom _ = Bottom
-arsh _ Bottom = Bottom
-arsh (Interval a b) 0 = Interval a b
-arsh (Interval a b) i = Interval ((a `mod` 2^(i-1)) / (2^i)) ((b `mod` 2^(i-1)) / (2^i))
 
--- the ebpf docs say the sign bit on min2 and max2 are masked out, so this is sound.
-rsh :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+arsh :: (Ord a, Bounded a, Integral a) => Interval a -> a -> Interval a
+arsh Bottom _ = Bottom
+arsh (Interval a b) 0 = Interval a b
+arsh (Interval a b) i = Interval ((a `mod` 2^(i-1)) `div` (2^i)) ((b `mod` 2^(i-1)) `div` (2^i))
+
+-- the ebpf docs say the sign bit on a2 and b2 are masked out, so this is sound.
+rsh :: (Ord a, Bounded a, Integral a, Bits a) => Interval a -> Interval a -> Interval a
 rsh Bottom _ = Bottom
 rsh _ Bottom = Bottom
 rsh (Interval min1 max1) (Interval min2 max2)
@@ -293,7 +292,7 @@ jeq (Interval min1 max1) (Interval min2 max2)
   | otherwise    = Interval (max min1 min1) (min max2 max2) -- intersection
 
 -- unsigned
-jgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jgt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jgt Bottom _ = Bottom
 jgt _ Bottom = Bottom
 jgt (Interval min1 max1) (Interval min2 max2)
@@ -301,7 +300,7 @@ jgt (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                     -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jge :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jge Bottom _ = Bottom
 jge _ Bottom = Bottom
 jge (Interval min1 max1) (Interval min2 max2)
@@ -309,7 +308,7 @@ jge (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jlt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jlt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jlt Bottom _ = Bottom
 jlt _ Bottom = Bottom
 jlt (Interval min1 max1) (Interval min2 max2)
@@ -317,13 +316,12 @@ jlt (Interval min1 max1) (Interval min2 max2)
   | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
 
 -- unsigned
-jle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jle :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jle Bottom _ = Bottom
 jle _ Bottom = Bottom
 jle (Interval min1 max1) (Interval min2 max2)
   | min1 >= 0 && min2 >= 0   = jsle (Interval min1 max1) (Interval min2 max2)  -- if they're both positive we can use the signed version
   | otherwise                = Interval minBound maxBound                      -- otherwise (one or both ranges are partially or fully negative), it's difficult to infer anything
-
 
 -- bitwise and?
 jset :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
@@ -331,7 +329,7 @@ jset Bottom _ = Bottom
 jset _ Bottom = Bottom
 jset (Interval min1 max1) (Interval min2 max2) = Interval min1 max1 -- we can't realistically gain information here 
 
-jne :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jne :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jne Bottom _ = Bottom
 jne _ Bottom = Bottom
 jne (Interval min1 max1) (Interval min2 max2) 
@@ -340,25 +338,25 @@ jne (Interval min1 max1) (Interval min2 max2)
   | max1 == max2 && min2 == max2                  = Interval min1 (max1 + 1) -- for example, [2,4] != [4,4] -> [2,3]
   | otherwise                                     = Interval min1 max2       -- no info gained
 
-jsgt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jsgt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsgt Bottom _ = Bottom
 jsgt _ Bottom = Bottom
 jsgt (Interval min1 max1) (Interval min2 max2) = 
   Interval ((max min1 min2) + 1) max1
 
-jsge :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jsge :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsge Bottom _ = Bottom
 jsge _ Bottom = Bottom
 jsge (Interval min1 max1) (Interval min2 max2) =
   Interval (max min1 min2) max1
 
-jslt :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jslt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jslt Bottom _ = Bottom
 jslt _ Bottom = Bottom
 jslt (Interval min1 max1) (Interval min2 max2) =
   Interval min1 ((min max1 max2) - 1)
 
-jsle :: (Ord a, Bounded a) => Interval a -> Interval a -> Interval a
+jsle :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> Interval a
 jsle Bottom _ = Bottom
 jsle _ Bottom = Bottom
 jsle (Interval min1 max1) (Interval min2 max2) =
@@ -366,27 +364,57 @@ jsle (Interval min1 max1) (Interval min2 max2) =
 
 
 -- unary negation
-neg :: (Ord a, Bounded a) => Interval a -> Interval as
+neg :: (Ord a, Bounded a, Num a) => Interval a -> Interval a
 neg Bottom = Bottom
 neg (Interval min1 max1) = Interval (-max1) (-min1)
 
 -- to little endian, we basically lose all info
-le :: (Ord a, Bounded a) => Interval a -> Interval as
+le :: Interval64 -> Interval64
 le Bottom = Bottom
-le (Interval min1 max1) = Interval minBound maxBound
+le i = maybe Bottom id $ bitValuesToInterval64 $ changeEndianess B64 $ interval64ToBitValues i
 
 -- to big endian, we basically lose all info
-be :: (Ord a, Bounded a) => Interval a -> Interval as
+be :: Interval64 -> Interval64
 be Bottom = Bottom
-be (Interval min1 max1) = Interval minBound maxBound
+be i = maybe Bottom id $ bitValuesToInterval64 $ changeEndianess B64 $ interval64ToBitValues i
+
+-- only the low BSize bytes get their byte order swapped; higher bytes are untouched
+changeEndianess :: BSize -> BitValues -> BitValues
+changeEndianess bsize (BitValues bits) = BitValues $ upper ++ helper [] lower
+  where
+    (upper, lower) = splitAt (length bits - 8 * byteWidth bsize) bits
+    byteWidth B16 = 2
+    byteWidth B32 = 4
+    byteWidth B64 = 8
+    byteWidth B8  = 1 -- invalid for Le/Be per wellformed, kept for completeness
+
+    helper rest bits@(b1:b2:b3:b4:b5:b6:b7:b8:[]) = bits ++ (helper [] $ reverse rest) -- Very inefficient but I think it should work?
+    helper rest (b:bs) = helper (b : rest) bs
+    helper [] [] = []
+    helper _ _ = undefined
 
 ------------------------------------------------------------------------------------------------------------------------
 
 {-
-evaluateTransition :: State -> (Trans, Label) -> State
-evaluateTransition s Unconditional = s
-evaluateTransition s (NonCF i) = case i of 
-  (Binary bSize binAlu reg regimm) -> undefined
+evaluateTransition :: State -> Trans -> Label -> State
+evaluateTransition s Unconditional _ = s
+evaluateTransition s (NonCF i) l = case i of
+  (Binary B64 binAlu reg regimm) ->
+  (Binary B32 binAlu reg regimm) ->
+  where
+    evalBinOp Add =
+    evalBinOp Sub =
+    evalBinOp Mul =
+    evalBinOp Div =
+    evalBinOp Or =
+    evalBinOp And =
+    evalBinOp Lsh =
+    evalBinOp Rsh =
+    evalBinOp Mod =
+    evalBinOp Xor =
+    evalBinOp Mov =
+    evalBinOp Arsh =
+
   {-
     We need translator to some kind of bit-represenation for bitwise operations.(Probably use the known-to-be-one-bit-mask and unknow-bit-mask)
     For 32 bit, we need translater to 32 bit intervals...
