@@ -271,12 +271,16 @@ rsh (Interval min1 max1) (Interval min2 max2)
   | min1 >= 0 && max1 >= 0          = Interval (shiftRL min1 max2) (shiftRL max1 min2)
   | max1 < 0 && max1 < 0            = Interval (shiftRL max1 min2) (shiftRL min1 max2) -- the smaller number will always become the larger number when shifting negative numbers.
   | otherwise {- min1<0, max1>=0 -} = Interval 0 maxBound -- since the range goes through 0 and is partially negative, the result after shift can have any positive value.
-z
+
 -- logical right shift helper, can't get types working correctly
--- shiftRL :: (Integral a) => a -> Int -> a
-shiftRL a b = 
-  let shiftOnce = 1 + maxBound + shiftR a 1
-  in shiftR shiftOnce (b-1)
+shiftRL a b
+    | b == 0    = a
+    | a >= 0    = a `div` 2^(mask b)
+    | b == 1    = mask (a `div` 2)
+    | otherwise = (mask (a `div` 2)) `div` 2^(mask b)
+  where
+    mask c = if c >= 0 then c else (c + maxBound + 1) -- equivalent to masking out the sign bit as per ebpf docs
+
 
 ----- jump comparisons ------
 
