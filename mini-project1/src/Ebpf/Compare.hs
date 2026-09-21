@@ -1,17 +1,9 @@
--- Jump-comparison narrowing operators: given the intervals of the two operands compared by a
--- JCond, each of these computes the narrowed intervals for *both* operands assuming the
--- comparison held -- (narrowedLhs, narrowedRhs). Used directly by Ebpf.EvaluateTransition's
--- Assert handling, which used to get the rhs narrowing via a second call with a flipped
--- comparison (e.g. "dst > src" also narrows src via "src < dst"); that's now folded into each
--- operator itself so both sides come from a single, consistent evaluation of the same operand
--- bounds.
 module Ebpf.Compare
   ( jeq
   , jgt
   , jge
   , jlt
   , jle
-  , jset
   , jne
   , jsgt
   , jsge
@@ -67,12 +59,6 @@ jle (Interval min1 max1) (Interval min2 max2)
   | otherwise               = (top, top)
   where top = Interval minBound maxBound
 
--- bitwise and? -- neither side gains any information from this
-jset :: (Ord a, Bounded a) => Interval a -> Interval a -> (Interval a, Interval a)
-jset Bottom _ = (Bottom, Bottom)
-jset _ Bottom = (Bottom, Bottom)
-jset i1 i2   = (i1, i2)
-
 jne :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> (Interval a, Interval a)
 jne Bottom _ = (Bottom, Bottom)
 jne _ Bottom = (Bottom, Bottom)
@@ -89,12 +75,8 @@ jne (Interval min1 max1) (Interval min2 max2)
       | min1 == max1 && max2 == min1 = Interval min2 (max2 - 1)
       | otherwise                     = Interval min2 max2
 
--- each of these four narrows both operands down to the values that could satisfy the
--- comparison; when NO pair of values could possibly satisfy it (e.g. interval1 is entirely
--- below interval2 for jsgt), the narrowed bound overshoots past the other bound instead of
--- landing inside it, which built an inverted (lo > hi) interval rather than the correct Bottom
--- (no valid narrowing / this branch is unreachable) -- both sides independently detect the same
--- unsatisfiability and both come back Bottom.
+
+-- signed
 jsgt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> (Interval a, Interval a)
 jsgt Bottom _ = (Bottom, Bottom)
 jsgt _ Bottom = (Bottom, Bottom)
@@ -105,6 +87,7 @@ jsgt (Interval min1 max1) (Interval min2 max2) = (narrowedLhs, narrowedRhs)
     newMax2 = min max2 (max1 - 1) -- src < dst
     narrowedRhs = if min2 > newMax2 then Bottom else Interval min2 newMax2
 
+-- signed
 jsge :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> (Interval a, Interval a)
 jsge Bottom _ = (Bottom, Bottom)
 jsge _ Bottom = (Bottom, Bottom)
@@ -115,6 +98,7 @@ jsge (Interval min1 max1) (Interval min2 max2) = (narrowedLhs, narrowedRhs)
     newMax2 = min max2 max1 -- src <= dst
     narrowedRhs = if min2 > newMax2 then Bottom else Interval min2 newMax2
 
+-- signed
 jslt :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> (Interval a, Interval a)
 jslt Bottom _ = (Bottom, Bottom)
 jslt _ Bottom = (Bottom, Bottom)
@@ -125,6 +109,7 @@ jslt (Interval min1 max1) (Interval min2 max2) = (narrowedLhs, narrowedRhs)
     newMin2 = max min2 (min1 + 1) -- src > dst
     narrowedRhs = if newMin2 > max2 then Bottom else Interval newMin2 max2
 
+-- signed
 jsle :: (Ord a, Bounded a, Num a) => Interval a -> Interval a -> (Interval a, Interval a)
 jsle Bottom _ = (Bottom, Bottom)
 jsle _ Bottom = (Bottom, Bottom)

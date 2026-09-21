@@ -37,7 +37,7 @@ data Inst reg imm regimm extern =
   | Unary BSize UnAlu reg
   | Store BSize reg (Maybe MemoryOffset) regimm
   | Load BSize reg reg (Maybe MemoryOffset)
-  | LoadImm reg imm
+  | LoadImm reg imm 
   | LoadMapFd reg imm -- reg := imm (it is only useful for a type analysis since it is technically a pointer)
   | LoadAbs BSize imm  -- r0 := *(packet_data + imm), read BSize bytes
   | LoadInd BSize reg imm -- r0 := *(packet_data + reg + imm), read BSize bytes
