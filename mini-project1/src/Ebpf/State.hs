@@ -41,8 +41,7 @@ emptyState = State
 
 entryState :: State
 entryState = emptyState
-  { regs = insert (Reg 10) (Interval stackSize' stackSize') $ -- R10 is hardcoded to be the framepointer, as an approximation we hardcode it to be stacksize
-      fromList [(Reg i, Interval minBound maxBound) | i <- [0..9]]
+  { regs = insert (Reg 10) (Interval stackSize' stackSize') $ regs emptyState
   }
   where stackSize' = fromIntegral stackSize
 

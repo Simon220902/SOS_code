@@ -40,11 +40,11 @@ printLabel prog result l = do
   case Map.lookup l result of
     Nothing -> undefined
     Just s  ->
-      mapM_ (\(i, v) -> printf "  r%d = %s\n" i (showInterval v)) $ filter (not . isTop . snd) [(i, regInterval s (Reg i)) | i <- [0 .. 10]]
+      mapM_ (\(i, v) -> printf "  r%d = %s\n" i (showInterval v)) $ filter (not . isBottom . snd) [(i, regInterval s (Reg i)) | i <- [0 .. 10]]
 
-isTop :: Interval64 -> Bool
-isTop (Interval lo hi) = lo == minBound && hi == maxBound
-isTop Bottom            = False
+isBottom :: Interval64 -> Bool
+isBottom Bottom = True
+isBottom _      = False
 
 showInterval :: Interval64 -> String
 showInterval Bottom = "Bottom"
