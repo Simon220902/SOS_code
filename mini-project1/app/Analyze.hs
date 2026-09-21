@@ -46,8 +46,13 @@ isBottom :: Interval64 -> Bool
 isBottom Bottom = True
 isBottom _      = False
 
+isTop :: Interval64 -> Bool
+isTop (Interval lo hi) = lo == minBound && hi == maxBound
+isTop Bottom            = False
+
 showInterval :: Interval64 -> String
 showInterval Bottom = "Bottom"
-showInterval (Interval lo hi)
+showInterval i@(Interval lo hi)
   | lo == hi  = show lo
+  | isTop i   = "⊤"
   | otherwise = "[" ++ show lo ++ ", " ++ show hi ++ "]"
