@@ -120,10 +120,11 @@ neg (Interval min1 max1) = safeInterval [negate (toInteger max1), negate (toInte
 -- manipulation, unlike le/be's byte-swap), and it preserves ordering as long as both bounds have
 -- the same sign (both get shifted by the same +2^64); a zero-straddling interval splits into two
 -- disjoint Word64 ranges instead, so that case is reported as Nothing.
-toUnsignedBounds :: Interval64 -> Maybe (Word64, Word64)
+toUnsignedBounds :: Interval64 -> Interval Word64
+toUnsignedBounds Bottom = Bottom
 toUnsignedBounds (Interval lo hi)
-  | (lo < 0) == (hi < 0) = Just (fromIntegral lo, fromIntegral hi)
-  | otherwise             = Nothing
+  | (lo < 0) == (hi < 0)  = Interval (fromIntegral lo) (fromIntegral hi)
+  | otherwise = Interval 0 maxBound
 
 -- the reverse direction has the exact same straddling hazard: a Word64 result range that spans
 -- the point where the Int64 reinterpretation flips sign (2^63) can't be converted bound-by-bound
@@ -140,8 +141,8 @@ division :: Interval64 -> Interval64 -> Interval64
 division Bottom _ = Bottom
 division _ Bottom = Bottom
 division dst src =
-  case (toUnsignedBounds dst, toUnsignedBounds src) of
-    (Just (dLo,dHi), Just (sLo,sHi)) -> join zeroCase normalCase
+  case (toUnsignedBounds dst, toUnsignedBounds src) of -- TODO possibly wrong, shouldn't negative numbers just become large unsigned ones?
+    (Interval dLo dHi, Interval sLo sHi) -> join zeroCase normalCase
       where
         zeroCase = if sLo == 0 then Interval 0 0 else Bottom
         nzLo = max sLo 1
@@ -149,7 +150,7 @@ division dst src =
           | nzLo > sHi = Bottom -- divisor range was {0} only
           | otherwise  = fromUnsignedBounds (minimum qs, maximum qs)
           where qs = [dLo `div` nzLo, dLo `div` sHi, dHi `div` nzLo, dHi `div` sHi]
-    _ -> Interval minBound maxBound -- dst or src straddles zero as unsigned; overestimate for now
+    _ -> Bottom -- dst or src straddles zero as unsigned; overestimate for now
 
 -- old version used signed Int64 `mod` with recursive negative-range handling, but the eBPF ISA
 -- has no signed modulo instruction: BPF_MOD is unsigned, and (unlike this) modulo by zero is
@@ -172,7 +173,7 @@ modulo Bottom _ = Bottom
 modulo _ Bottom = Bottom
 modulo dst src =
   case (toUnsignedBounds dst, toUnsignedBounds src) of
-    (Just (dLo,dHi), Just (sLo,sHi)) -> join zeroCase normalCase
+    (Interval dLo dHi, Interval sLo sHi) -> join zeroCase normalCase
       where
         zeroCase = if sLo == 0 then dst else Bottom
         nzLo = max sLo 1
@@ -181,4 +182,4 @@ modulo dst src =
           | dHi < nzLo = fromUnsignedBounds (dLo, dHi) -- dividend always smaller than smallest nonzero divisor
           | dHi < sHi  = fromUnsignedBounds (0, dHi)
           | otherwise  = fromUnsignedBounds (0, sHi - 1)
-    _ -> Interval minBound maxBound -- dst or src straddles zero as unsigned; overestimate for now
+    _ -> Bottom -- dst or src straddles zero as unsigned; overestimate for now

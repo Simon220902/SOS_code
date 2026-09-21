@@ -45,10 +45,10 @@ instance Lattice BitValues where
   -- can never claim to be both unknown and definitely-1 at once.
   join x y = BitValues $ zipWith (\i u -> (i && not u, u)) newIs1Bits newUnknownBits
     where
-      newIs1Bits = map (uncurry (&&)) $ zip (is1 x) (is1 y)
+      newIs1Bits = zipWith (&&) (is1 x) (is1 y)
       newUnknownBits =
-        let is1BitsDisagree = map (\ (a, b) -> not $ (a && b) || (not a && not b)) $ zip (is1 x) (is1 y)
-        in map (uncurry (||)) $ zip is1BitsDisagree $ map (uncurry (||)) $ zip (isUnknown x) (isUnknown y)
+        let is1BitsDisagree = zipWith (\a b -> not $ (a && b) || (not a && not b)) (is1 x) (is1 y)
+        in zipWith (||) is1BitsDisagree $ zipWith (||) (isUnknown x) (isUnknown y)
 
   leq x y = join x y == y
 
@@ -61,8 +61,8 @@ isUnknown (BitValues bvals) = map snd bvals
 -- isOne is canonicalized to False wherever unknown is True, same as join/or.
 and :: BitValues -> BitValues -> BitValues
 and (BitValues bits1) (BitValues bits2) =
-  let isOnes = map (\(a, b) -> a && b) $ zip isOnes1 isOnes2
-      unknown = map (\(a, b) -> a || b) $ zip unknown1 unknown2
+  let isOnes = zipWith (&&) isOnes1 isOnes2
+      unknown = zipWith (||) unknown1 unknown2
   in BitValues $ zipWith (\i u -> (i && not u, u)) isOnes unknown
   where
     (isOnes1, unknown1) = unzip bits1
@@ -97,11 +97,11 @@ or (BitValues bits1) (BitValues bits2) = BitValues $ zipWith orBit bits1 bits2
 -- isOne is canonicalized to False wherever unknown is True, same as join/or/and.
 xor :: BitValues -> BitValues -> BitValues
 xor (BitValues bits1) (BitValues bits2) =
-  let isOnes = map (\((isOne1, isZero1), (isOne2, isZero2)) -> isOne1 && isZero2 || isOne2 && isZero1) $ zip (zip isOnes1 isZero1) (zip isOnes2 isZero2)
-      unknown = map (\(a, b) -> a || b) $ zip unknown1 unknown2
+  let isOnes = zipWith (\(isOne1, isZero1) (isOne2, isZero2) -> isOne1 && isZero2 || isOne2 && isZero1) (zip isOnes1 isZero1) (zip isOnes2 isZero2)
+      unknown = zipWith (||) unknown1 unknown2
   in BitValues $ zipWith (\i u -> (i && not u, u)) isOnes unknown
   where
     (isOnes1, unknown1) = unzip bits1
     (isOnes2, unknown2) = unzip bits2
-    isZero1 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes1 unknown1
-    isZero2 = map (\(isOne, unknown) -> not isOne && not unknown) $ zip isOnes2 unknown2
+    isZero1 = zipWith ((||).not) isOnes1 unknown1
+    isZero2 = zipWith ((||).not) isOnes2 unknown2
