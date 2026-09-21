@@ -44,7 +44,7 @@ instance (Ord a, Bounded a) => Lattice (Interval a) where
   leq (Interval lo1 hi1) (Interval lo2 hi2) =
     lo2 <= lo1 && hi1 <= hi2
 
--- handles range overflows
+-- handles range over/underflows
 safeInterval :: [Integer] -> Interval64
 safeInterval vals = case mapM safe64 vals of
   Just xs -> Interval (minimum xs) (maximum xs)
