@@ -195,7 +195,7 @@ evalLoad bsize dstReg baseReg moffset s =
 
 -- Jump-comparison narrowing ---------------------------------------------------------------------
 
-applyJcmp :: Jcmp -> Interval64 -> Interval64 -> Interval64
+applyJcmp :: Jcmp -> Interval64 -> Interval64 -> (Interval64, Interval64)
 applyJcmp Jeq  = jeq
 applyJcmp Jne  = jne
 applyJcmp Jgt  = jgt
@@ -207,21 +207,6 @@ applyJcmp Jsge = jsge
 applyJcmp Jslt = jslt
 applyJcmp Jsle = jsle
 applyJcmp Jset = jset
-
--- for narrowing the *other* operand: "dst > src" also tells us "src < dst", etc. (distinct from
--- Ebpf.Cfg's `neg`, which computes the logical negation for the false-branch edge, not this.)
-flipJcmp :: Jcmp -> Jcmp
-flipJcmp Jgt  = Jlt
-flipJcmp Jlt  = Jgt
-flipJcmp Jge  = Jle
-flipJcmp Jle  = Jge
-flipJcmp Jsgt = Jslt
-flipJcmp Jslt = Jsgt
-flipJcmp Jsge = Jsle
-flipJcmp Jsle = Jsge
-flipJcmp Jeq  = Jeq
-flipJcmp Jne  = Jne
-flipJcmp Jset = Jset
 
 -- Top-level dispatch ------------------------------------------------------------------------
 
@@ -243,10 +228,17 @@ evaluateTransition s (NonCF instr) = case instr of
   Jmp _                             -> s
   JCond {}                          -> s
   Exit                              -> s
+
+-- a narrowing that hits Bottom means this branch is provably dead -- collapse the whole state
+-- rather than just poisoning one register. Ebpf.Compare's operators narrow both sides in one
+-- call now (e.g. "dst > src" also tells us "src < dst"), so there's no separate flipped-jcmp
+-- call needed to get the rhs narrowing.
 evaluateTransition s (Assert jcmp reg regimm) =
   let dst = regInterval s reg
       src = regOrImmInterval s regimm
-      narrowedDst = applyJcmp jcmp dst src
-  in case regimm of
-       Imm _   -> setReg reg narrowedDst s
-       R src'  -> setReg src' (applyJcmp (flipJcmp jcmp) src dst) (setReg reg narrowedDst s)
+      (narrowedDst, narrowedSrc) = applyJcmp jcmp dst src
+  in if narrowedDst == Bottom || narrowedSrc == Bottom
+     then emptyState
+     else case regimm of
+       Imm _  -> setReg reg narrowedDst s
+       R src' -> setReg src' narrowedSrc (setReg reg narrowedDst s)

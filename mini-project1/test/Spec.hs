@@ -2,8 +2,9 @@ module Main (main) where
 
 import qualified Data.Set as Set
 import qualified Data.Map as Map
+import Data.List (nub)
 import Data.Int (Int64)
-import Data.Word (Word64, byteSwap64)
+import Data.Word (Word8, Word64, byteSwap64)
 import qualified Data.Bits as Bits
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -27,6 +28,7 @@ tests = testGroup "plumbing"
   , propertyTests
   , intervalPropertyTests
   , wellformednessTests
+  , memoryPropertyTests
   , endToEndTests
   ]
 
@@ -173,12 +175,13 @@ uDiv x y = fromIntegral ((fromIntegral x :: Word64) `div` fromIntegral y)
 uMod x 0 = x
 uMod x y = fromIntegral ((fromIntegral x :: Word64) `mod` fromIntegral y)
 
--- jump-comparison ops narrow rather than compute: if the concrete relation actually held for
--- x,y, x must survive narrowing. Same boundary-combination idea as soundBinOp/soundShift: all
--- 9 combinations of {lo, hi, random-interior} per trial, each independently guarded by its own
--- precondition (most jump comparisons are exactly the class of bug this already caught once --
--- jsgt/jsge/jslt/jsle's off-by-one was boundary-specific).
-soundNarrow :: (FP.Interval Int64 -> FP.Interval Int64 -> FP.Interval Int64)
+-- jump-comparison ops narrow both operands rather than compute: if the concrete relation
+-- actually held for x,y, both x and y must survive their respective narrowing. Same
+-- boundary-combination idea as soundBinOp/soundShift: all 9 combinations of {lo, hi,
+-- random-interior} per trial, each independently guarded by its own precondition (most jump
+-- comparisons are exactly the class of bug this already caught once -- jsgt/jsge/jslt/jsle's
+-- off-by-one was boundary-specific).
+soundNarrow :: (FP.Interval Int64 -> FP.Interval Int64 -> (FP.Interval Int64, FP.Interval Int64))
             -> (Int64 -> Int64 -> Bool)
             -> Property
 soundNarrow absOp rel =
@@ -186,7 +189,7 @@ soundNarrow absOp rel =
   forAll genInterval $ \iy@(FP.Interval lo2 hi2) ->
   forAll (choose (lo1,hi1)) $ \xMid ->
   forAll (choose (lo2,hi2)) $ \yMid ->
-    conjoin [ rel x y ==> contains (absOp ix iy) x
+    conjoin [ rel x y ==> let (nx, ny) = absOp ix iy in contains nx x && contains ny y
             | x <- [lo1, hi1, xMid]
             , y <- [lo2, hi2, yMid]
             ]
@@ -205,7 +208,7 @@ soundJeq =
   forAll genInterval $ \ix@(FP.Interval lo1 hi1) ->
   forAll (choose (lo1,hi1)) $ \x ->
   forAll (genIntervalContaining x) $ \iy ->
-    contains (FP.jeq ix iy) x
+    let (nx, ny) = FP.jeq ix iy in contains nx x && contains ny x
 
 uGt, uGe, uLt, uLe :: Int64 -> Int64 -> Bool
 uGt x y = (fromIntegral x :: Word64) >  fromIntegral y
@@ -278,6 +281,15 @@ wellformedAfterBitOp absOp =
   forAll genBitValues $ \bv2 ->
     wellformedBV (absOp bv1 bv2)
 
+-- jump-comparisons narrow both operands, so both components of the pair must independently be
+-- well-formed.
+wellformedAfterNarrow :: (FP.Interval Int64 -> FP.Interval Int64 -> (FP.Interval Int64, FP.Interval Int64))
+                      -> Property
+wellformedAfterNarrow absOp =
+  forAll genInterval $ \ix ->
+  forAll genInterval $ \iy ->
+    let (nx, ny) = absOp ix iy in wellformedInterval nx && wellformedInterval ny
+
 wellformednessTests :: TestTree
 wellformednessTests = testGroup "wellformedness"
   [ testGroup "Interval: lo <= hi"
@@ -290,17 +302,17 @@ wellformednessTests = testGroup "wellformedness"
       , testProperty "lsh"  $ wellformedAfterShift FP.lsh  genInterval
       , testProperty "arsh" $ wellformedAfterShift FP.arsh genInterval
       , testProperty "rsh"  $ wellformedAfterShift FP.rsh  genInterval
-      , testProperty "jeq"  $ wellformedAfterBinOp FP.jeq
-      , testProperty "jne"  $ wellformedAfterBinOp FP.jne
-      , testProperty "jgt"  $ wellformedAfterBinOp FP.jgt
-      , testProperty "jge"  $ wellformedAfterBinOp FP.jge
-      , testProperty "jlt"  $ wellformedAfterBinOp FP.jlt
-      , testProperty "jle"  $ wellformedAfterBinOp FP.jle
-      , testProperty "jset" $ wellformedAfterBinOp FP.jset
-      , testProperty "jsgt" $ wellformedAfterBinOp FP.jsgt
-      , testProperty "jsge" $ wellformedAfterBinOp FP.jsge
-      , testProperty "jslt" $ wellformedAfterBinOp FP.jslt
-      , testProperty "jsle" $ wellformedAfterBinOp FP.jsle
+      , testProperty "jeq"  $ wellformedAfterNarrow FP.jeq
+      , testProperty "jne"  $ wellformedAfterNarrow FP.jne
+      , testProperty "jgt"  $ wellformedAfterNarrow FP.jgt
+      , testProperty "jge"  $ wellformedAfterNarrow FP.jge
+      , testProperty "jlt"  $ wellformedAfterNarrow FP.jlt
+      , testProperty "jle"  $ wellformedAfterNarrow FP.jle
+      , testProperty "jset" $ wellformedAfterNarrow FP.jset
+      , testProperty "jsgt" $ wellformedAfterNarrow FP.jsgt
+      , testProperty "jsge" $ wellformedAfterNarrow FP.jsge
+      , testProperty "jslt" $ wellformedAfterNarrow FP.jslt
+      , testProperty "jsle" $ wellformedAfterNarrow FP.jsle
       , testProperty "le" $
           forAll (elements [B32, B64]) $ \bsize -> forAll genInterval $ wellformedInterval . FP.le bsize
       , testProperty "be" $
@@ -367,4 +379,83 @@ intervalPropertyTests = testGroup "interval/bit-domain operators"
             FP.Interval (fromIntegral (byteSwap64 (fromIntegral x :: Word64)))
                         (fromIntegral (byteSwap64 (fromIntegral x :: Word64)))
       ]
+  ]
+
+--------------------------------------------------------------------------------
+-- Memory soundness: Store/Load through the real evaluateTransition dispatch, checked against a
+-- concrete little-endian byte simulator. This specifically targets the case where the base
+-- address is a *range* of several candidate addresses -- that's the multi-address join logic in
+-- evalStore/evalLoad (Ebpf.EvaluateTransition), which previously had zero property-based
+-- coverage: store_load.asm (the only test touching memory) only ever exercised a single,
+-- already-concrete resolved address.
+--------------------------------------------------------------------------------
+
+baseReg, valReg, dstReg :: Reg
+baseReg = Reg 6
+valReg  = Reg 7
+dstReg  = Reg 8
+
+widthOf :: BSize -> Int
+widthOf B8  = 1
+widthOf B16 = 2
+widthOf B32 = 4
+widthOf B64 = 8
+
+-- a handful of candidate base addresses, always fully inside the modeled stackSize-byte region
+-- for the given width -- keeps possibleStartAddrs on its "resolvable" path (never the blanket
+-- fallback) so the address-range join logic is what's actually under test. Spread is kept small
+-- (<=4 candidates) purely for speed, not because the logic has a size limit.
+genAddrRange :: Int -> Gen (Int64, Int64)
+genAddrRange width = do
+  lo     <- choose (0, fromIntegral (FP.stackSize - width))
+  spread <- choose (0, 4)
+  pure (lo, min (lo + spread) (fromIntegral (FP.stackSize - width)))
+
+byteAt :: Int -> Int64 -> Word8
+byteAt i v = fromIntegral (Bits.shiftR (fromIntegral v :: Word64) (8 * i))
+
+byteBitValues :: Int -> FP.BitValues
+byteBitValues b = FP.BitValues [ (Bits.testBit b i, False) | i <- [7, 6 .. 0] ]
+
+bitValuesContainsByte :: FP.BitValues -> Word8 -> Bool
+bitValuesContainsByte (FP.BitValues bits) byte =
+  length bits == 8 &&
+  and [ unknown || isOne == Bits.testBit byte (7 - idx) | (idx, (isOne, unknown)) <- zip [0 :: Int ..] bits ]
+
+memoryPropertyTests :: TestTree
+memoryPropertyTests = testGroup "memory soundness (Store/Load through evaluateTransition)"
+  [ testProperty "store: every reachable cell soundly contains the true address's write" $
+      forAll (elements [B8, B16, B32, B64]) $ \bsize ->
+      let width = widthOf bsize in
+      forAll (genAddrRange width) $ \(lo, hi) ->
+      forAll genInterval $ \iv@(FP.Interval vlo vhi) ->
+      forAll (choose (lo, hi)) $ \a0 ->
+      forAll (choose (vlo, vhi)) $ \v0 ->
+        let before  = FP.setReg valReg iv (FP.setReg baseReg (FP.Interval lo hi) FP.entryState)
+            after   = FP.evaluateTransition before (NonCF (Store bsize baseReg Nothing (R valReg)))
+            reached = nub [ c | a <- [lo .. hi], c <- [a .. a + fromIntegral width - 1] ]
+            written c
+              | c >= a0 && c < a0 + fromIntegral width = Just (byteAt (fromIntegral (c - a0)) v0)
+              | otherwise                                = Nothing
+        in conjoin
+             [ counterexample ("cell " ++ show c) $
+                 bitValuesContainsByte (Map.findWithDefault (FP.BitValues []) (fromIntegral c) (FP.mem after)) b
+             | c <- reached
+             , Just b <- [written c]
+             ]
+  , testProperty "load: result soundly contains the true address's concrete value" $
+      forAll (elements [B8, B16, B32, B64]) $ \bsize ->
+      let width = widthOf bsize in
+      forAll (genAddrRange width) $ \(lo, hi) ->
+      let spanLen = fromIntegral (hi - lo) + width in
+      forAll (vectorOf spanLen (choose (0, 255 :: Int))) $ \concreteBytes ->
+      forAll (choose (lo, hi)) $ \a0 ->
+        let cellsMem = Map.fromList
+              [ (fromIntegral lo + i, byteBitValues (concreteBytes !! i)) | i <- [0 .. spanLen - 1] ]
+            withMem  = FP.setReg baseReg (FP.Interval lo hi) FP.entryState
+            state    = FP.State { FP.regs = FP.regs withMem, FP.mem = Map.union cellsMem (FP.mem withMem) }
+            result   = FP.evaluateTransition state (NonCF (Load bsize dstReg baseReg Nothing))
+            off      = fromIntegral (a0 - lo)
+            trueVal  = sum [ fromIntegral (concreteBytes !! (off + i)) * (256 ^ i) | i <- [0 .. width - 1] ] :: Int64
+        in contains (Map.findWithDefault FP.Bottom dstReg (FP.regs result)) trueVal
   ]
