@@ -9,7 +9,7 @@
 -- >  cabal run sfi-kit -- test examples/wild_pointer.asm out.asm
 --
 -- The skeleton shows one way to structure a rewriter: put the program in
--- labeled form (a label in front of every original instruction, symbolic
+-- labeled form (a label in front of every original ins½truction, symbolic
 -- targets for the jumps that stay inside the code region), insert code,
 -- and let 'assemble' recompute every jump offset.  Jumps to addresses
 -- outside the code region keep their numeric offsets in labeled form: you
@@ -34,12 +34,57 @@ data L
   deriving (Eq, Ord, Show)
 
 rewrite :: Program -> Either String Program
-rewrite p = assemble (concatMap transform (map relabel (labeled p)))
+rewrite p =
+  assemble (
+       [ Ins $ Binary B32 Mov regDB $ R $ Reg 1 ] -- r11 is like r10 but for DB (it must never be overwritten).
+    ++ (concatMap transform (map relabel (labeled p)))
+    ++ [ Label ErrorStub
+       , Ins Error ] -- Safe because WellFormedness promises that last instruction is ja, exit or error (i.e. no WF program will fall through to this error)
+  )
+  -- labeled :: Program -> [Item Int]
+  -- relabel :: Item Int -> Item L
+  -- transform :: (Item L -> [Item L]) -> [Item L] -> [Item L]
+  -- assemble :: [Item L] -> Program
+  
   where
     -- TODO: a prologue; a check in front of every load and store that is
     -- not safe by construction; a stub that ends the run with error; a
     -- treatment of the jumps whose target lies outside the code region.
+    regDB      = Reg 11
+    regDL      = Reg 10
+    regScratch = Reg 12
+    
+    checkCode reg maybeOffset = 
+      code
+      -- if rsrc < DB goto error
+      ++ [JCondTo Jlt checkReg (R regDB) ErrorStub]
+      -- if rsrc >= DL goto error
+      ++ [JCondTo Jge checkReg (R regDL) ErrorStub]
+      where
+        (checkReg, code) =
+          case maybeOffset of
+            Just imm ->
+              (
+                regScratch,
+                [ Ins (Binary B32 Mov regScratch (R reg))
+                , Ins (Binary B32 Add regScratch (Imm imm))]
+              )
+            Nothing -> (reg, [])
+    
+    transform (Ins (Load B32 rdst rsrc maybeOffset)) =
+      checkCode rsrc maybeOffset
+      ++ [Ins (Load B32 rdst rsrc maybeOffset)]
+    transform (Ins (Store B32 rdst maybeOffset (R rsrc))) =
+      checkCode rdst maybeOffset
+      ++ [Ins (Store B32 rdst maybeOffset (R rsrc))]
+    transform (Ins (Jmp _)) = [JmpTo ErrorStub]
+    transform (Ins (JCond cmp reg regimm _)) = [JCondTo cmp reg regimm ErrorStub]
     transform it = [it]
+
+
+
+
+
 
 relabel :: Item Int -> Item L
 relabel it =
