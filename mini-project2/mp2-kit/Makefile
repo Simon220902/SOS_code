@@ -23,9 +23,11 @@ VA       ?= none
 
 EXAMPLES := $(basename $(notdir $(wildcard examples/*.asm)))
 
-# RW  = $(shell cabal -v0 list-bin sfi-rewrite)
 # FOR THE MODE SWITCH
 RW  = $(shell cabal -v0 list-bin sfi-rewrite) $(GUARD) $(VA)
+# FOR THE GUARD ZONE EXTENSION
+# Only the rewritten program runs with guard zones, and only for VA=guardzone.
+GZ  = $(if $(filter guardzone,$(VA)),--guard-zones)
 KIT = $(shell cabal -v0 list-bin sfi-kit)
 
 .PHONY: all build test-all test show check-all fuzz trace clean require-ex
@@ -42,6 +44,7 @@ require-ex:
 	@test -n "$(EX)" || { echo "usage: make $(MAKECMDGOALS) EX=<example name>"; exit 2; }
 
 # Rewrite and test every example; one summary line each, non-zero exit on any failure.
+# FOR THE GUARD ZONE EXTENSION: $(GZ) added to the $(KIT) test line below.
 test-all: build | $(OUT)
 	@failed=0; \
 	for ex in $(EXAMPLES); do \
@@ -49,7 +52,7 @@ test-all: build | $(OUT)
 	    printf '%-14s REWRITER FAILED: %s\n' $$ex "$$(head -c 200 $(OUT)/$$ex.err)"; \
 	    failed=$$((failed+1)); continue; \
 	  fi; \
-	  $(KIT) test -n $(N) --seed $(SEED) --inputs $(INPUTS) examples/$$ex.asm $(OUT)/$$ex.asm > $(OUT)/$$ex.log; \
+	  $(KIT) test $(GZ) -n $(N) --seed $(SEED) --inputs $(INPUTS) examples/$$ex.asm $(OUT)/$$ex.asm > $(OUT)/$$ex.log; \
 	  status=$$?; \
 	  res=$$(grep -E 'passed' $(OUT)/$$ex.log | sed 's/^ *//'); \
 	  ovh=$$(grep -E 'overhead' $(OUT)/$$ex.log | sed 's/^ *overhead: //'); \
@@ -63,7 +66,8 @@ test-all: build | $(OUT)
 # Rewrite and test a single example with the full report.
 test: build require-ex | $(OUT)
 	@$(RW) examples/$(EX).asm $(OUT)/$(EX).asm
-	@$(KIT) test -n $(N) --seed $(SEED) --inputs $(INPUTS) examples/$(EX).asm $(OUT)/$(EX).asm
+# FOR THE GUARD ZONE EXTENSION
+	@$(KIT) test $(GZ) -n $(N) --seed $(SEED) --inputs $(INPUTS) examples/$(EX).asm $(OUT)/$(EX).asm
 
 show: build require-ex | $(OUT)
 	@$(RW) examples/$(EX).asm $(OUT)/$(EX).asm
@@ -76,9 +80,8 @@ check-all: build | $(OUT)
 	done
 
 fuzz: build
-#	@$(KIT) fuzz --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter $(RW)
-# FOR THE MODE SWITCH
-	@$(KIT) fuzz --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter "$(RW)"
+# FOR THE MODE SWITCH AND GUARD ZONE EXTENSION
+	@$(KIT) fuzz $(GZ) --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter "$(RW)"
 
 # Replay one initial state (saved from a failing test) on both programs.
 trace: build require-ex | $(OUT)
@@ -88,7 +91,8 @@ trace: build require-ex | $(OUT)
 	@$(KIT) run --trace --init $(INIT) examples/$(EX).asm
 	@echo
 	@echo "=== rewritten: $(OUT)/$(EX).asm"
-	@$(KIT) run --trace --init $(INIT) $(OUT)/$(EX).asm
+# FOR THE GUARD ZONE EXTENSION
+	@$(KIT) run $(GZ) --trace --init $(INIT) $(OUT)/$(EX).asm
 
 clean:
 	rm -rf $(OUT) fuzz-out out.asm

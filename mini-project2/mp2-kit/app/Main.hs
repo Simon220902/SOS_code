@@ -43,6 +43,7 @@ usage = unlines
   , "          --fuel F (step budget of the original, default 100000)"
   , "          --overhead K (the rewritten program gets K times the budget, default 50)"
   , "          --programs N (fuzz: number of programs, default 200)"
+  , "          --guard-zones (the rewritten program, not the original, runs with guard zones)"
   ]
 
 data Opts = Opts
@@ -57,10 +58,12 @@ data Opts = Opts
   , oInit :: Maybe FilePath
   , oOutput :: Bool
   , oFiles :: [String]
+  -- FOR THE GUARD ZONE EXTENSION
+  , oGuardZones :: Bool
   }
 
 defaults :: Opts
-defaults = Opts Nothing 1 100000 50 Nothing 200 Nothing False Nothing False []
+defaults = Opts Nothing 1 100000 50 Nothing 200 Nothing False Nothing False [] False
 
 parseOpts :: [String] -> Either String Opts
 parseOpts = go defaults
@@ -78,6 +81,8 @@ parseOpts = go defaults
         "--trace" : rest -> go (o { oTrace = True }) rest
         "--init" : v : rest -> go (o { oInit = Just v }) rest
         "--output" : rest -> go (o { oOutput = True }) rest
+        -- FOR THE GUARD ZONE EXTENSION
+        "--guard-zones" : rest -> go (o { oGuardZones = True }) rest
         flag : _ | "-" `isPrefixOf` flag -> Left ("unknown option " ++ flag)
         file : rest -> go (o { oFiles = file : oFiles o }) rest
     num :: (Read a) => String -> Either String a
@@ -176,7 +181,8 @@ doRun o f = do
               st : _ -> return st
               [] -> die "no initial state in file"
           Nothing -> return (runG (oSeed o) (genInit p))
-  let (out, stats, tr, why) = runTrace 60 (oFuel o) p st
+  -- FOR THE GUARD ZONE EXTENSION
+  let (out, stats, tr, why) = runTrace (oGuardZones o) 60 (oFuel o) p st
       usesMonitor = any (\i -> any (\(Reg r) -> r > 10) (registersOf i)) p
   putStr (renderInit st)
   when (oTrace o) (do
@@ -240,7 +246,8 @@ doTest o f f' = do
     else do
       given <- givenStates o
       let sts = given ++ randomStates (oSeed o) (maybe 1000 id (oN o)) p
-          s = testRewriting (oFuel o) (oOverhead o) p p' sts
+          -- FOR THE GUARD ZONE EXTENSION
+          s = testRewriting (oFuel o) (oOverhead o) (oGuardZones o) p p' sts
       printSummary o p p' s
       return (sFailed s == 0)
   where
@@ -267,6 +274,10 @@ printSummary o p p' s = do
       dyn = if sStepsP s == 0 then 1 else (fromIntegral (sStepsP' s) :: Double) / fromIntegral (sStepsP s)
   printf "  overhead: %.2fx instructions (static); %.2fx steps on average, at most %.2fx (dynamic)\n"
     static dyn (sMaxRatio s)
+  -- FOR THE BENCHMARKS (read by plot_overhead.py)
+  let avg x = if sPassed s == 0 then 0 else (fromIntegral x :: Double) / fromIntegral (sPassed s)
+  printf "  steps: original %.2f, rewritten %.2f on average over passed runs\n"
+    (avg (sStepsP s)) (avg (sStepsP' s))
   forM_ (zip [1 :: Int ..] (take 3 (sFailures s))) (\(k, (st, fl, out, out')) -> do
     printf "--- failure %d: %s\n" k (describe fl)
     printf "    original: %s; rewritten: %s\n" (shortOutcome out) (shortOutcome out')
@@ -313,7 +324,8 @@ doFuzz o =
                     return False
                   Right () -> do
                     let sts = given ++ randomStates ((oSeed o * 7919) + fromIntegral k) (maybe 200 id (oN o)) p
-                        s = testRewriting (oFuel o) (oOverhead o) p p' sts
+                        -- FOR THE GUARD ZONE EXTENSION
+                        s = testRewriting (oFuel o) (oOverhead o) (oGuardZones o) p p' sts
                     if sFailed s == 0
                       then return True
                       else do

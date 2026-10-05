@@ -248,14 +248,9 @@ inRegion _ _ = False
 
 inGuardZone :: Value -> Integer -> Bool
 inGuardZone (Value DB lo hi) o =
-  leqB (constB (-2^15)) (lo `plusB` constB o)
-    && leqB (hi `plusB` constB o) ((sizeB `minusB` constB 1) `plusB` constB (2^15))
+  leqB (constB (-2^(15:: Integer))) (lo `plusB` constB o)
+    && leqB (hi `plusB` constB o) ((sizeB `minusB` constB 1) `plusB` constB (2^(15::Integer)))
 inGuardZone _ _ = False
-
--- FOR GUARD ZONE EXTENSION
--- | Does the address lie within the guard zones? (With wrapping)
--- inGuardZone :: Region -> Word32 -> Bool
--- inGuardZone r x = (x - (rBase r - guardZoneSize)) < ((rLimit r - rBase r) + (2 * guardZoneSize))
 
 showValue :: Value -> String
 showValue Bottom = "Bottom"

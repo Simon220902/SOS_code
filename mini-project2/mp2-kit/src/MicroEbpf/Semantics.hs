@@ -90,8 +90,9 @@ data Step
 
 -- | The transition relation of the semantics, for a program given as a
 -- map from addresses to instructions, its length #P and the data region.
-step :: IM.IntMap Instruction -> Int -> Region -> Config -> Step
-step code n region c =
+-- When usingGuardZones, an access in a guard zone traps instead of violating.
+step :: Bool -> IM.IntMap Instruction -> Int -> Region -> Config -> Step
+step usingGuardZones code n region c =
   case IM.lookup a code of
     Nothing -> Stuck ("the program pointer " ++ (show a ++ " lies outside the code region"))
     Just i ->
@@ -192,20 +193,20 @@ data Stats = Stats
 data TraceEntry = TraceEntry Int Instruction (IM.IntMap Word32)
 
 -- | Run a program from an initial state with a step budget.
-run :: Int -> Program -> InitState -> (Outcome, Stats)
-run fuel prog st =
-  let (o, s, _, _) = execute False fuel prog st in (o, s)
+run :: Bool -> Int -> Program -> InitState -> (Outcome, Stats)
+run usingGuardZones fuel prog st =
+  let (o, s, _, _) = execute usingGuardZones False fuel prog st in (o, s)
 
 -- | Like 'run', but also return the last executed instructions (at most
 -- the given number) with the registers before each, and an explanation of
 -- how the run ended.
-runTrace :: Int -> Int -> Program -> InitState -> (Outcome, Stats, [TraceEntry], String)
-runTrace keep fuel prog st =
-  let (o, s, tr, why) = execute True fuel prog st
+runTrace :: Bool -> Int -> Int -> Program -> InitState -> (Outcome, Stats, [TraceEntry], String)
+runTrace usingGuardZones keep fuel prog st =
+  let (o, s, tr, why) = execute usingGuardZones True fuel prog st
   in (o, s, reverse (take keep tr), why)
 
-execute :: Bool -> Int -> Program -> InitState -> (Outcome, Stats, [TraceEntry], String)
-execute tracing fuel prog st = loop (initialConfig st) (Stats 0 0 0) []
+execute :: Bool -> Bool -> Int -> Program -> InitState -> (Outcome, Stats, [TraceEntry], String)
+execute usingGuardZones tracing fuel prog st = loop (initialConfig st) (Stats 0 0 0) []
   where
     code = IM.fromList (zip [0 ..] prog)
     n = length prog
@@ -218,7 +219,9 @@ execute tracing fuel prog st = loop (initialConfig st) (Stats 0 0 0) []
               i = IM.findWithDefault Exit a code
               stats' = stats { stSteps = stSteps stats + 1 }
               tr' = if tracing then TraceEntry a i (cRegs c) : take 200 tr else tr
-          in case step code n region c of
+          -- in case step code n region c of
+          -- FOR THE GUARD ZONE EXTENSION
+          in case step usingGuardZones code n region c of
                -- a load or store counts as a memory access only if it is
                -- performed (not when it ends in trap or violation)
                Next c' -> loop c' (count i stats') tr'
