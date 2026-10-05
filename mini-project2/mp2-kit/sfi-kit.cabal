@@ -47,7 +47,17 @@ executable sfi-kit
 executable sfi-rewrite
     import:           warnings
     main-is:          Rewrite.hs
+    other-modules:    Analysis
+                      Analysis.Bound
+                      Analysis.Cfg
+                      Analysis.Compare
+                      Analysis.EvaluateTransition
+                      Analysis.FixpointSolver
+                      Analysis.Lattice
+                      Analysis.State
+                      Analysis.Value
     build-depends:    base,
+                      containers,
                       ebpf-tools,
                       sfi-kit
     hs-source-dirs:   app

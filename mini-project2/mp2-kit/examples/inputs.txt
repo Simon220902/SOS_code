@@ -8,23 +8,36 @@
 
 # An Ethernet/IPv4/UDP frame header of 44 octets (11 words, see
 # packet_parse.asm) at the start of a region with DL - DB = 44 + 512.
+# base 0x20000
+# limit 0x2022c
+# FOR THE MASKING AND GUARD ZONE EXTENSIONS
+# DL - DB a power of two, DB a multiple of it, and DB - 2^15 .. DL + 2^15 must not wrap.
+# (DL - DB = 1024, so packet_parse sees a frame length of 512.)
 base 0x20000
-limit 0x2022c
+limit 0x20400
 fill zero
 mem 0x20000 0x33221100 0x77665544 0xbbaa9988 0x00450008 0x00001c00 0x11400040 0xa8c00000 0xa8c00100 0xd2040200 0x08002e16 0x00000000
 r3 5
 ---
 # A region at the bottom of the address space, with pseudo-random contents.
-base 0x0
-limit 0x200
+# base 0x0
+# limit 0x200
+# FOR THE MASKING AND GUARD ZONE EXTENSIONS
+# DL - DB a power of two, DB a multiple of it, and DB - 2^15 .. DL + 2^15 must not wrap.
+base 0x8000
+limit 0x8200
 fill pattern 0x2026
 r3 0x3
 r4 101
 r5 0x1fc
 ---
 # A region at the top of the address space, and pointers near 2^32.
-base 0xfffffc00
-limit 0xfffffffc
+# base 0xfffffc00
+# limit 0xfffffffc
+# FOR THE MASKING AND GUARD ZONE EXTENSIONS
+# DL - DB a power of two, DB a multiple of it, and DB - 2^15 .. DL + 2^15 must not wrap.
+base 0xffff7800
+limit 0xffff7c00
 fill pattern 0x7
 r5 -4
 r6 0xfffffff4

@@ -25,7 +25,6 @@ module MicroEbpf.Properties
   , sameFinal
   ) where
 
-import Data.List (foldl')
 import qualified Data.IntMap.Strict as IM
 import Ebpf.Asm (Program)
 import MicroEbpf.Contract
@@ -68,10 +67,11 @@ sameFinal o o' =
     _ -> False
 
 -- | Compare P and P' on one initial state.
-checkState :: Int -> Int -> Program -> Program -> InitState -> (Verdict, Outcome, Stats, Outcome, Stats)
-checkState fuel overhead p p' st =
-  let (o, sp) = run fuel p st
-      (o', sp') = run (fuel * overhead) p' st
+checkState :: Int -> Int -> Bool -> Program -> Program -> InitState -> (Verdict, Outcome, Stats, Outcome, Stats)
+checkState fuel overhead usingGuardZones p p' st =
+  let (o, sp) = run False fuel p st
+      -- FOR THE GUARD ZONE EXTENSION
+      (o', sp') = run usingGuardZones (fuel * overhead) p' st
       verdict =
         case (o, o') of
           (_, Terminated FViolation _ _) -> Fail Unsound
@@ -85,13 +85,14 @@ checkState fuel overhead p p' st =
   in (verdict, o, sp, o', sp')
 
 -- | Test a rewriting on a list of initial states.
-testRewriting :: Int -> Int -> Program -> Program -> [InitState] -> Summary
-testRewriting fuel overhead p p' states =
+testRewriting :: Int -> Int -> Bool -> Program -> Program -> [InitState] -> Summary
+testRewriting fuel overhead usingGuardZones p p' states =
   foldl' add empty states
   where
     empty = Summary 0 0 0 0 [] 0 0 0 0 0 0 0
     add s st =
-      let (v, o, sp, o', sp') = checkState fuel overhead p p' st
+      -- FOR THE GUARD ZONE EXTENSION
+      let (v, o, sp, o', sp') = checkState fuel overhead usingGuardZones p p' st
           s1 = s { sTests = sTests s + 1 }
           s2 = case o of
                  Terminated FExit _ _ -> s1 { sExit = sExit s1 + 1 }
