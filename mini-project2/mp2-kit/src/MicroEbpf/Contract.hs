@@ -21,6 +21,7 @@
 module MicroEbpf.Contract
   ( Region (..)
   , inRegion
+  , inGuardZone
   , Fill (..)
   , fillWord
   , InitState (..)
@@ -35,7 +36,7 @@ module MicroEbpf.Contract
   ) where
 
 import Control.Monad (forM, replicateM, unless, when)
-import Data.Bits (shiftR, xor)
+import Data.Bits (shiftR, xor, popCount)
 import Data.Char (isSpace)
 import Data.List (nub, sort)
 import qualified Data.Map.Strict as M
@@ -55,9 +56,21 @@ data Region = Region
   }
   deriving (Eq, Show)
 
+-- FOR GUARD ZONE EXTENSION
+-- Hard-coded guardzone size, that fits with the immediate largest/smallest value
+-- of the immediates for Load/Store instructions, see `wfOffset` in `wellformed`
+-- in `ASM.hs` of eBPF-tools
+guardZoneSize :: Num a => a
+guardZoneSize = 2^15 
+
 -- | Does the address lie in the data region?
 inRegion :: Region -> Word32 -> Bool
 inRegion r x = (rBase r <= x) && (x < rLimit r)
+
+-- FOR GUARD ZONE EXTENSION
+-- | Does the address lie within the guard zones?
+inGuardZone :: Region -> Word32 -> Bool
+inGuardZone r x = (rBase r - guardZoneSize <= x) && (x < rLimit r + guardZoneSize)
 
 -- | The words of the initial memory that are not given explicitly.
 data Fill
@@ -102,6 +115,11 @@ validInit st = do
   unless ((dl `mod` 4) == 0) (Left "contract: DL is not a multiple of 4")
   unless (db < dl) (Left "contract: DB < DL does not hold")
   unless ((dl - db) >= 512) (Left "contract: DL - DB >= 512 does not hold")
+  -- FOR MASKING EXTENSION
+  unless (popCount (dl - db) == 1) (Left "masking contract: DL - DB is not a power of two")
+  unless ((db `mod` (dl - db)) == 0) (Left "masking contract: DB is not a multiple of DL - DB")
+  -- FOR GUARD ZONE EXTENSION
+  unless (db - guardZoneSize < dl + guardZoneSize) (Left "contract: guard zone must not under/overflow")
   mapM_ (\x -> unless (((toInteger x `mod` 4) == 0) && inRegion r x)
                  (Left ("contract: memory word at 0x" ++ (showHex x " is not an aligned address of the data region"))))
         (M.keys (iWords st))
@@ -259,20 +277,28 @@ top = (2 ^ (32 :: Int)) - 4   -- the largest aligned address
 genInit :: Program -> G InitState
 genInit prog = do
   let consts = programConstants prog
-      nearSizes = [ s | k <- consts, d <- [negate 4, 0, 4], let s = alignDown (k + d), s >= 512, s <= 20000 ]
-                  ++ [ 512 + s | k <- consts, d <- [negate 4, 0, 4], let s = alignDown (k + d), s >= 0, s <= 20000 ]
-  size <- frequency
-            [ (4, oneOf [512, 516, 520, 528, 544, 576, 640, 768, 1024, 1536, 2048])
-            , (if null nearSizes then 0 else 2, oneOf nearSizes)
-            , (3, fmap (\k -> 512 + (4 * k)) (range 0 1024))
-            , (1, fmap (\k -> 512 + (4 * k)) (range 0 4096))
-            ]
+  --     nearSizes = [ s | k <- consts, d <- [negate 4, 0, 4], let s = alignDown (k + d), s >= 512, s <= 20000 ]
+  --                 ++ [ 512 + s | k <- consts, d <- [negate 4, 0, 4], let s = alignDown (k + d), s >= 0, s <= 20000 ]
+  -- size <- frequency
+  --           [ (4, oneOf [512, 516, 520, 528, 544, 576, 640, 768, 1024, 1536, 2048])
+  --           , (if null nearSizes then 0 else 2, oneOf nearSizes)
+  --           , (3, fmap (\k -> 512 + (4 * k)) (range 0 1024))
+  --           , (1, fmap (\k -> 512 + (4 * k)) (range 0 4096))
+  --           ]
+  -- FOR MASKING EXTENSION
+  sizeLog <- frequency [(4, range 9 11), (1, range 12 14)]
+  let size = 2 ^ sizeLog
   zone <- frequency [(2, pure "low"), (2, pure "high"), (3, pure "mid")]
+  -- db <- case zone of
+  --         "low" -> fmap (* 4) (range 0 64)
+  --         "high" -> do k <- range 0 64
+  --                      pure ((top - (4 * k)) - size)
+  --         _ -> fmap (* 4) (range 0 ((top - size) `div` 4))
   db <- case zone of
-          "low" -> fmap (* 4) (range 0 64)
-          "high" -> do k <- range 0 64
-                       pure ((top - (4 * k)) - size)
-          _ -> fmap (* 4) (range 0 ((top - size) `div` 4))
+          "low"  -> fmap (\ x -> (x * size) + guardZoneSize) (range 0 4)
+          "high" -> do k <- range 1 4
+                       pure (2 ^ (32 :: Int) - guardZoneSize - (k + 1) * size)
+          _      -> fmap (* size) (range guardZoneSize ((top - guardZoneSize - size) `div` size))
   let dl = db + size
       pointers = [db, db + 4, db - 4, dl, dl - 4, dl + 4, dl - 8, dl - 512, db + alignDown (size `div` 2)]
   regs <- forM ([0] ++ [3 .. 9] ++ [11 .. 15]) (\k -> do

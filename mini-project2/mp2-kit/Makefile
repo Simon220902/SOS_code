@@ -9,17 +9,23 @@
 #                         replay a failing initial state on original and rewritten
 #   make clean            remove generated files
 #
-# Knobs: N (initial states per program), SEED, PROGRAMS (fuzz), INPUTS.
+# Knobs: N (initial states per program), SEED, PROGRAMS (fuzz), INPUTS,
+#        GUARD (conditional|bitmask), VA (none|va|guardzone).
 
 N        ?= 1000
 SEED     ?= 1
 PROGRAMS ?= 500
 INPUTS   ?= examples/inputs.txt
 OUT      ?= out
+# FOR THE MODE SWITCH
+GUARD    ?= conditional
+VA       ?= none
 
 EXAMPLES := $(basename $(notdir $(wildcard examples/*.asm)))
 
-RW  = $(shell cabal -v0 list-bin sfi-rewrite)
+# RW  = $(shell cabal -v0 list-bin sfi-rewrite)
+# FOR THE MODE SWITCH
+RW  = $(shell cabal -v0 list-bin sfi-rewrite) $(GUARD) $(VA)
 KIT = $(shell cabal -v0 list-bin sfi-kit)
 
 .PHONY: all build test-all test show check-all fuzz trace clean require-ex
@@ -70,7 +76,9 @@ check-all: build | $(OUT)
 	done
 
 fuzz: build
-	@$(KIT) fuzz --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter $(RW)
+#	@$(KIT) fuzz --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter $(RW)
+# FOR THE MODE SWITCH
+	@$(KIT) fuzz --programs $(PROGRAMS) --seed $(SEED) --inputs $(INPUTS) --rewriter "$(RW)"
 
 # Replay one initial state (saved from a failing test) on both programs.
 trace: build require-ex | $(OUT)

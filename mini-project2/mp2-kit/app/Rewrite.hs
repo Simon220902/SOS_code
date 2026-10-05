@@ -17,10 +17,14 @@
 -- structure.
 module Main (main) where
 
+import Control.Monad (forM_)
+import qualified Data.Set as S
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
+import Text.Printf (printf)
 
+import Analysis
 import Ebpf.Asm
 import MicroEbpf.Layout
 import MicroEbpf.Syntax
@@ -33,28 +37,59 @@ data L
   | ErrorStub
   deriving (Eq, Ord, Show)
 
-rewrite :: Program -> Either String Program
-rewrite p =
+data DGuardType
+  = Conditional
+  | Bitmask
+
+data ValueAnalysisType
+  = None
+  | ValueAnalysis
+  | GuardZoneValueAnalysis
+
+rewrite :: DGuardType -> ValueAnalysisType -> Program -> Either String Program
+rewrite guardType valueAnalysisType p =
   assemble (
-       [ Ins $ Binary B32 Mov regDB $ R $ Reg 1 ] -- r11 is like r10 but for DB (it must never be overwritten).
-    ++ (concatMap transform (map relabel (labeled p)))
-    ++ [ Label ErrorStub
-       , Ins Error ] -- Safe because WellFormedness promises that last instruction is ja, exit or error (i.e. no WF program will fall through to this error)
+       [ Ins $ Binary B32 Mov regDB $ R $ Reg 1]
+       --, Ins $ Binary B32 Mov regSize $ R $ Reg 2] -- it doesn't look like this is getting used for anything
+    ++ case guardType of
+        Conditional -> []
+        Bitmask ->
+          [Ins $ Binary B32 Mov regMask $ R $ Reg 2
+          , Ins $ Binary B32 Sub regMask $ Imm 1]
+    ++ withAddresses (map relabel (labeled p))
+    ++ [Label ErrorStub
+        , Ins Error ]
   )
-  -- labeled :: Program -> [Item Int]
-  -- relabel :: Item Int -> Item L
-  -- transform :: (Item L -> [Item L]) -> [Item L] -> [Item L]
-  -- assemble :: [Item L] -> Program
   
   where
     -- TODO: a prologue; a check in front of every load and store that is
     -- not safe by construction; a stub that ends the run with error; a
     -- treatment of the jumps whose target lies outside the code region.
-    regDB      = Reg 11
-    regDL      = Reg 10
-    regScratch = Reg 12
     
-    checkCode reg maybeOffset = 
+    -- These registers should never be overwritten
+    regDL      = Reg 10
+    regDB      = Reg 11
+    regSize    = Reg 12 -- Contains DL - DB
+    regMask    = Reg 13
+    -- These register can be overwritten
+    regScratch = Reg 14
+    regScratch' = Reg 15
+    
+    safe :: S.Set Int
+    safe = case valueAnalysisType of
+      None -> S.empty
+      ValueAnalysis -> safeAccesses p
+      GuardZoneValueAnalysis -> safeAccessesGuardZone p
+    
+    -- 'labeled' puts exactly one item after every label, so the label in
+    -- front of an item is the code address of its original instruction.
+    withAddresses (Label (Orig a) : it : rest) =
+      Label (Orig a) : transform a it ++ withAddresses rest
+    withAddresses (it : rest) = it : withAddresses rest
+    withAddresses [] = []
+
+    conditionalDataGuard :: Reg -> Maybe Offset -> [Item L]
+    conditionalDataGuard reg maybeOffset = 
       code
       -- if rsrc < DB goto error
       ++ [JCondTo Jlt checkReg (R regDB) ErrorStub]
@@ -71,20 +106,48 @@ rewrite p =
               )
             Nothing -> (reg, [])
     
-    transform (Ins (Load B32 rdst rsrc maybeOffset)) =
-      checkCode rsrc maybeOffset
-      ++ [Ins (Load B32 rdst rsrc maybeOffset)]
-    transform (Ins (Store B32 rdst maybeOffset (R rsrc))) =
-      checkCode rdst maybeOffset
-      ++ [Ins (Store B32 rdst maybeOffset (R rsrc))]
-    transform (Ins (Jmp _)) = [JmpTo ErrorStub]
-    transform (Ins (JCond cmp reg regimm _)) = [JCondTo cmp reg regimm ErrorStub]
-    transform it = [it]
+    -- Assumes: size = 2^m and db = k*2^m (this needs to be enforced by the runtime)
+    -- Furthermore programs that resulted in a violation, might not terminate anymore (see examples/scan_zero.asm)
+    bitmaskDataGuard :: Reg -> Maybe Offset -> [Item L]
+    bitmaskDataGuard reg maybeOffset =
+      addrInScratchRegCode
+      ++ [ Ins $ Binary B32 And regScratch $ R $ regMask
+         , Ins $ Binary B32 Or regScratch $ R $ regDB]
+      where
+        addrInScratchRegCode =
+          case maybeOffset of
+            Just imm ->
+              [ Ins (Binary B32 Mov regScratch (R reg))
+              , Ins (Binary B32 Add regScratch (Imm imm))]
+            Nothing ->
+              [ Ins (Binary B32 Mov regScratch (R reg))]
 
-
-
-
-
+    dGuard :: Reg -> Maybe Offset -> [Item L]
+    dGuard = case guardType of
+      Conditional -> conditionalDataGuard
+      Bitmask -> bitmaskDataGuard
+    
+    addressReg :: Reg -> Reg
+    addressReg = case guardType of
+      Conditional -> id
+      Bitmask -> const regScratch
+    
+    withOffset :: Maybe Offset -> Maybe Offset
+    withOffset = case guardType of
+      Conditional -> id
+      Bitmask -> const Nothing
+    
+    transform :: Int -> Item L -> [Item L]
+    transform a it@(Ins _) | a `S.member` safe = [it]
+    transform _ (Ins (Load B32 rdst rsrc maybeOffset)) =
+      dGuard rsrc maybeOffset
+      ++ [Ins (Load B32 rdst (addressReg rsrc) (withOffset maybeOffset))]
+    transform _ (Ins (Store B32 rdst maybeOffset (R rsrc))) =
+      dGuard rdst maybeOffset
+      ++ [Ins (Store B32 (addressReg rdst) (withOffset maybeOffset) (R rsrc))]
+    transform _ (Ins (Jmp _)) = [JmpTo ErrorStub]
+    transform _ (Ins (JCond cmp reg regimm _)) = [JCondTo cmp reg regimm ErrorStub]
+    transform _ it = [it]
 
 relabel :: Item Int -> Item L
 relabel it =
@@ -94,18 +157,29 @@ relabel it =
     JmpTo s -> JmpTo (Orig s)
     JCondTo c r ri s -> JCondTo c r ri (Orig s)
 
+parseDGuard :: String -> DGuardType
+parseDGuard "bitmask"     = Bitmask
+parseDGuard s             = Conditional
+
+parseVA :: String -> ValueAnalysisType
+parseVA "va"        = ValueAnalysis
+parseVA "guardzone" = GuardZoneValueAnalysis
+parseVA s           = None
+
 main :: IO ()
 main = do
   args <- getArgs
   case args of
-    [fin, fout] -> do
+    [gStr, vaStr, fin, fout] -> do
+      let g  = parseDGuard gStr
+      let va = parseVA vaStr
       parsed <- parseProgramFile fin
       p <- either failWith return parsed
       either (\e -> failWith ("input is not well-formed: " ++ e)) return (wellFormed Input p)
-      p' <- either failWith return (rewrite p)
+      p' <- either failWith return (rewrite g va p)
       either (\e -> failWith ("BUG: output is not well-formed: " ++ e)) return (wellFormed Output p')
       writeFile fout (showProgram p')
-    _ -> failWith "usage: sfi-rewrite IN.asm OUT.asm"
+    _ -> failWith "usage: sfi-rewrite (conditional|bitmask) (none|va|guardzone) IN.asm OUT.asm"
 
 failWith :: String -> IO a
 failWith msg = do

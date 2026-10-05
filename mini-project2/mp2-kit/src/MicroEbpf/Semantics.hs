@@ -128,7 +128,10 @@ step code n region c =
     -- the condition on the address of a load or store, then alignment
     access x k
       | not (inRegion region x) =
-          Stop FViolation ("violation: address 0x" ++ (showHex x (" lies outside the data region [0x" ++ (showHex (rBase region) (", 0x" ++ (showHex (rLimit region) ")"))))))
+        -- FOR THE GUARD ZONE EXTENSION
+        if usingGuardZones && inGuardZone region x
+        then Stop FTrap ("trap: address 0x" ++ (showHex x " does not lie in the data region but was in the guad zone"))
+        else Stop FViolation ("violation: address 0x" ++ (showHex x (" lies outside the data region [0x" ++ (showHex (rBase region) (", 0x" ++ (showHex (rLimit region) ")"))))))
       | (x .&. 3) /= 0 =
           Stop FTrap ("trap: address 0x" ++ (showHex x " lies in the data region but is not a multiple of 4"))
       | otherwise = k x
