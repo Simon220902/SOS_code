@@ -274,7 +274,7 @@ printSummary o p p' s = do
       dyn = if sStepsP s == 0 then 1 else (fromIntegral (sStepsP' s) :: Double) / fromIntegral (sStepsP s)
   printf "  overhead: %.2fx instructions (static); %.2fx steps on average, at most %.2fx (dynamic)\n"
     static dyn (sMaxRatio s)
-  -- FOR THE BENCHMARKS (read by plot_overhead.py)
+  -- FOR THE BENCHMARKS (read by bench/collect.py)
   let avg x = if sPassed s == 0 then 0 else (fromIntegral x :: Double) / fromIntegral (sPassed s)
   printf "  steps: original %.2f, rewritten %.2f on average over passed runs\n"
     (avg (sStepsP s)) (avg (sStepsP' s))

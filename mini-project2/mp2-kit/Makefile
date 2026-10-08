@@ -8,6 +8,7 @@
 #   make trace EX=fnv1a INIT=fail.txt
 #                         replay a failing initial state on original and rewritten
 #   make clean            remove generated files
+#   make distclean        also remove the cabal build (dist-newstyle/)
 #
 # Knobs: N (initial states per program), SEED, PROGRAMS (fuzz), INPUTS,
 #        GUARD (conditional|bitmask|in-place), VA (none|va|guardzone).
@@ -33,7 +34,7 @@ RW  = $(shell cabal -v0 list-bin sfi-rewrite) $(GUARD) $(VA)
 GZ  = $(if $(filter guardzone,$(VA))$(filter in-place,$(GUARD)),--guard-zones)
 KIT = $(shell cabal -v0 list-bin sfi-kit)
 
-.PHONY: all build test-all test show check-all fuzz trace clean require-ex  bench bench-report
+.PHONY: all build test-all test show check-all fuzz trace clean distclean require-ex  bench bench-report
 
 all: test-all
 
@@ -99,6 +100,10 @@ trace: build require-ex | $(OUT)
 
 clean:
 	rm -rf $(OUT) fuzz-out out.asm bench/results bench/__pycache__
+
+# Also the cabal build; the next build recompiles everything and fetches ebpf-tools again.
+distclean: clean
+	cabal clean
 
 # Measurements for the report: every technique (baseline, value analysis, address mask,
 # in-place sandboxing) on the examples, examplesAiGenerated and fuzz programs; then

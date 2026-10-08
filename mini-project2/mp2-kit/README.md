@@ -38,6 +38,7 @@ The make targets add this flag automatically.
 | `make bench`                         | measure all techniques and generate the report's tables and figures |
 | `make bench-report`                  | regenerate the tables and figures from the existing measurements    |
 | `make clean`                         | remove all generated files (`out/`, `fuzz-out/`, `bench/results/`)  |
+| `make distclean`                     | `make clean`, and also remove the cabal build (`dist-newstyle/`)    |
 
 Options are passed as variables, for example `make test-all GUARD=bitmask` or
 `make fuzz VA=va PROGRAMS=200`:
