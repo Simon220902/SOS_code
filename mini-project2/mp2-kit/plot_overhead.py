@@ -4,7 +4,7 @@ extra steps of the rewritten program, in percent of the original.
 
 usage: python3 plot_overhead.py [N]     (N initial states per example, default 300)
 
-Writes out/overhead_<comparison>.png and prints the numbers.
+Writes out/plot/overhead_<comparison>.png and prints the numbers.
 """
 import re
 import subprocess
@@ -15,6 +15,8 @@ import matplotlib.pyplot as plt
 
 N = sys.argv[1] if len(sys.argv) > 1 else "300"
 OUT = Path("out")
+# FOR THE IN-PLACE SANDBOX EXTENSION
+PLOT = OUT / "plot"
 
 # name -> (guard, value analysis, extra sfi-kit flags)
 CONFIGS = {
@@ -22,13 +24,20 @@ CONFIGS = {
     "bitmask": ("bitmask", "none", []),
     "value analysis": ("conditional", "va", []),
     "va + guard zones": ("conditional", "guardzone", ["--guard-zones"]),
+    # FOR THE IN-PLACE SANDBOX EXTENSION
+    "in-place": ("in-place", "none", ["--guard-zones"]),
 }
 COMPARISONS = {
     "standalone": ["baseline", "bitmask", "value analysis"],
     "guardzones": ["value analysis", "va + guard zones"],
+    # FOR THE IN-PLACE SANDBOX EXTENSION
+    "inplace": ["baseline", "in-place"],
 }
-# ponytail: scan_zero never terminates under bitmask, so it is left out everywhere to keep the sets equal
-SKIP = {"scan_zero"}
+# # ponytail: scan_zero never terminates under bitmask, so it is left out everywhere to keep the sets equal
+# SKIP = {"scan_zero"}
+# FOR THE IN-PLACE SANDBOX EXTENSION
+# scan_zero does end under bitmask: the runs that would violate hit the step budget (inconclusive)
+SKIP = set()
 COLORS = ["#2a78d6", "#eb6834", "#1baf7a"]
 
 
@@ -51,7 +60,9 @@ def measure(rw, kit, ex, guard, va, flags):
 def main():
     subprocess.run(["cabal", "-v0", "build"], check=True)
     rw, kit = binary("sfi-rewrite"), binary("sfi-kit")
-    OUT.mkdir(exist_ok=True)
+    # OUT.mkdir(exist_ok=True)
+    # FOR THE IN-PLACE SANDBOX EXTENSION
+    PLOT.mkdir(parents=True, exist_ok=True)
     examples = sorted(f.stem for f in Path("examples").glob("*.asm") if f.stem not in SKIP)
     data = {c: {ex: measure(rw, kit, ex, *CONFIGS[c]) for ex in examples} for c in CONFIGS}
 
@@ -77,7 +88,9 @@ def main():
         axes[0].legend(loc="lower right", frameon=False)
         fig.suptitle(f"Overhead over the original program: {' vs '.join(configs)}")
         fig.tight_layout()
-        path = OUT / f"overhead_{title}.png"
+        # path = OUT / f"overhead_{title}.png"
+        # FOR THE IN-PLACE SANDBOX EXTENSION
+        path = PLOT / f"overhead_{title}.png"
         fig.savefig(path, dpi=150)
         print(f"wrote {path}")
 

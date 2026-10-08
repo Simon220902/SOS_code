@@ -61,7 +61,7 @@ data Region = Region
 -- of the immediates for Load/Store instructions, see `wfOffset` in `wellformed`
 -- in `ASM.hs` of eBPF-tools
 guardZoneSize :: Num a => a
-guardZoneSize = 2^15 
+guardZoneSize = 2^(15 :: Int)
 
 -- | Does the address lie in the data region?
 inRegion :: Region -> Word32 -> Bool
@@ -119,7 +119,7 @@ validInit st = do
   unless (popCount (dl - db) == 1) (Left "masking contract: DL - DB is not a power of two")
   unless ((db `mod` (dl - db)) == 0) (Left "masking contract: DB is not a multiple of DL - DB")
   -- FOR GUARD ZONE EXTENSION
-  unless (db - guardZoneSize < dl + guardZoneSize) (Left "contract: guard zone must not under/overflow")
+  unless ((db - guardZoneSize >= 0)  && (dl + guardZoneSize < 2^(32 :: Int))) (Left "contract: guard zone must not under/overflow")
   mapM_ (\x -> unless (((toInteger x `mod` 4) == 0) && inRegion r x)
                  (Left ("contract: memory word at 0x" ++ (showHex x " is not an aligned address of the data region"))))
         (M.keys (iWords st))

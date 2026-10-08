@@ -17,12 +17,10 @@
 -- structure.
 module Main (main) where
 
-import Control.Monad (forM_)
 import qualified Data.Set as S
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.IO (hPutStrLn, stderr)
-import Text.Printf (printf)
 
 import Analysis
 import Ebpf.Asm
@@ -40,6 +38,7 @@ data L
 data DGuardType
   = Conditional
   | Bitmask
+  | InPlaceSandboxing
 
 data ValueAnalysisType
   = None
@@ -56,6 +55,7 @@ rewrite guardType valueAnalysisType p =
         Bitmask ->
           [Ins $ Binary B32 Mov regMask $ R $ Reg 2
           , Ins $ Binary B32 Sub regMask $ Imm 1]
+        InPlaceSandboxing -> []
     ++ withAddresses (map relabel (labeled p))
     ++ [Label ErrorStub
         , Ins Error ]
@@ -69,11 +69,9 @@ rewrite guardType valueAnalysisType p =
     -- These registers should never be overwritten
     regDL      = Reg 10
     regDB      = Reg 11
-    regSize    = Reg 12 -- Contains DL - DB
-    regMask    = Reg 13
+    regMask    = Reg 12
     -- These register can be overwritten
-    regScratch = Reg 14
-    regScratch' = Reg 15
+    regScratch = Reg 13
     
     safe :: S.Set Int
     safe = case valueAnalysisType of
@@ -121,21 +119,28 @@ rewrite guardType valueAnalysisType p =
               , Ins (Binary B32 Add regScratch (Imm imm))]
             Nothing ->
               [ Ins (Binary B32 Mov regScratch (R reg))]
+    
+    inPlaceDataguard :: Reg -> Maybe Offset -> [Item L]
+    inPlaceDataguard (Reg 10) _ = [] -- R10 + offset is always at least within the guard zones
+    inPlaceDataguard reg maybeOffset = conditionalDataGuard reg maybeOffset -- just hard coded to baseline dGuard for simplicity
 
     dGuard :: Reg -> Maybe Offset -> [Item L]
     dGuard = case guardType of
       Conditional -> conditionalDataGuard
       Bitmask -> bitmaskDataGuard
+      InPlaceSandboxing -> inPlaceDataguard
     
     addressReg :: Reg -> Reg
     addressReg = case guardType of
       Conditional -> id
       Bitmask -> const regScratch
+      InPlaceSandboxing -> id
     
     withOffset :: Maybe Offset -> Maybe Offset
     withOffset = case guardType of
       Conditional -> id
       Bitmask -> const Nothing
+      InPlaceSandboxing -> id
     
     transform :: Int -> Item L -> [Item L]
     transform a it@(Ins _) | a `S.member` safe = [it]
@@ -159,12 +164,13 @@ relabel it =
 
 parseDGuard :: String -> DGuardType
 parseDGuard "bitmask"     = Bitmask
-parseDGuard s             = Conditional
+parseDGuard "in-place"    = InPlaceSandboxing
+parseDGuard _             = Conditional
 
 parseVA :: String -> ValueAnalysisType
 parseVA "va"        = ValueAnalysis
 parseVA "guardzone" = GuardZoneValueAnalysis
-parseVA s           = None
+parseVA _           = None
 
 main :: IO ()
 main = do
@@ -179,7 +185,7 @@ main = do
       p' <- either failWith return (rewrite g va p)
       either (\e -> failWith ("BUG: output is not well-formed: " ++ e)) return (wellFormed Output p')
       writeFile fout (showProgram p')
-    _ -> failWith "usage: sfi-rewrite (conditional|bitmask) (none|va|guardzone) IN.asm OUT.asm"
+    _ -> failWith "usage: sfi-rewrite (conditional|bitmask|in-place) (none|va|guardzone) IN.asm OUT.asm"
 
 failWith :: String -> IO a
 failWith msg = do

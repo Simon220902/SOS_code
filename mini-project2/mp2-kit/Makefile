@@ -10,7 +10,7 @@
 #   make clean            remove generated files
 #
 # Knobs: N (initial states per program), SEED, PROGRAMS (fuzz), INPUTS,
-#        GUARD (conditional|bitmask), VA (none|va|guardzone).
+#        GUARD (conditional|bitmask|in-place), VA (none|va|guardzone).
 
 N        ?= 1000
 SEED     ?= 1
@@ -27,7 +27,10 @@ EXAMPLES := $(basename $(notdir $(wildcard examples/*.asm)))
 RW  = $(shell cabal -v0 list-bin sfi-rewrite) $(GUARD) $(VA)
 # FOR THE GUARD ZONE EXTENSION
 # Only the rewritten program runs with guard zones, and only for VA=guardzone.
-GZ  = $(if $(filter guardzone,$(VA)),--guard-zones)
+# GZ  = $(if $(filter guardzone,$(VA)),--guard-zones)
+# FOR THE IN-PLACE SANDBOX EXTENSION
+# in-place leaves r10 accesses unchecked: r10+off lands in the region or a guard zone.
+GZ  = $(if $(filter guardzone,$(VA))$(filter in-place,$(GUARD)),--guard-zones)
 KIT = $(shell cabal -v0 list-bin sfi-kit)
 
 .PHONY: all build test-all test show check-all fuzz trace clean require-ex
