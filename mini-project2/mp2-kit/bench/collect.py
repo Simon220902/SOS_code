@@ -5,7 +5,7 @@ Runs every rewriting technique (baseline, value analysis, value analysis with
 guard zones, bitmask, in-place sandboxing) on three suites and writes one CSV file per suite to bench/results/:
 
   examples     the kit's examples (examples/*.asm)
-  handwritten  our own test programs (tests/handwritten/*.asm)
+  handwritten  our own test programs (examplesAiGenerated/*.asm)
   fuzz         random programs from `sfi-kit gen`
 
 For every program and configuration it rewrites the program, runs
@@ -166,7 +166,7 @@ def main():
         programs["examples"] = (sorted((ROOT / "examples").glob("*.asm")),
                                 ["-n", str(args.states), "--seed", str(args.seed), *inputs])
     if "handwritten" in suites:
-        programs["handwritten"] = (sorted((ROOT / "tests" / "handwritten").glob("*.asm")),
+        programs["handwritten"] = (sorted((ROOT / "examplesAiGenerated").glob("*.asm")),
                                    ["-n", str(args.hw_states), "--seed", str(args.seed),
                                     "--fuel", str(args.hw_fuel), "--overhead", str(args.hw_overhead), *inputs])
     if "fuzz" in suites:

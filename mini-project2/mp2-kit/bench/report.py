@@ -178,7 +178,7 @@ def box_plot(comment, values, xlabel, log=False):
 def expected(prog):
     """The expected outcome of a hand-written test under the value analysis."""
     m = re.search(r"expected \(value analysis\): check (\w+)",
-                  (ROOT / "tests" / "handwritten" / f"{prog}.asm").read_text())
+                  (ROOT / "examplesAiGenerated" / f"{prog}.asm").read_text())
     return m.group(1) if m else "?"
 
 
