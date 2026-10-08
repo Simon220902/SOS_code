@@ -1,12 +1,12 @@
 # SOS mini-project 2: an SFI rewriter for micro-eBPF
 
-The rewriter (`mp2-kit/app/Rewrite.hs`) is built on the handed-out kit; see
-`mp2-kit/HANDOUT_README.md` for the language, the semantics and `sfi-kit`.
+The rewriter (`app/Rewrite.hs`) is built on the handed-out kit; see
+`HANDOUT_README.md` for the language, the semantics and `sfi-kit`.
 
 Requirements: GHC 9.4–9.8 and cabal. `make bench` also needs Python 3 (only
 the standard library) and `pdflatex`, which it uses for the preview.
 
-All commands are run from `mp2-kit/`.
+All commands are run from this folder (`mp2-kit/`).
 
 ## The rewriter
 
@@ -19,7 +19,7 @@ All commands are run from `mp2-kit/`.
 | Baseline                      | `conditional` | `none`      |                  |
 | Value analysis                | `conditional` | `va`        |                  |
 | Value analysis + guard zones  | `conditional` | `guardzone` | `--guard-zones`  |
-| Bitmask                       | `bitmask`     | `none`      |                  |
+| Address mask                  | `bitmask`     | `none`      |                  |
 | In-place sandboxing           | `in-place`    | `none`      | `--guard-zones`  |
 
 The techniques that rely on guard zones must be tested with `--guard-zones`.
@@ -57,7 +57,7 @@ Options are passed as variables, for example `make test-all GUARD=bitmask` or
 `bench/collect.py` runs every technique on three suites, in parallel:
 
 - the examples;
-- the hand-written tests in `tests/handwritten/`;
+- the test programs in `examplesAiGenerated/`;
 - 200 fuzz programs from `sfi-kit gen`.
 
 It writes one CSV file per suite to `bench/results/`. `bench/report.py` turns
@@ -78,8 +78,8 @@ Options for `bench/collect.py`, for example `make bench BENCH="--programs 500"`:
 
 | Option            | Meaning                                                              |
 |-------------------|----------------------------------------------------------------------|
-| `--configs`       | which techniques to run: `baseline`, `va`, `va_gz`, `bitmask`, `inplace` |
-| `--suites`        | which suites to run: `examples`, `handwritten`, `fuzz`               |
+| `--configs`       | which techniques to run: `baseline`, `va`, `va_gz`, `mask`, `inplace` |
+| `--suites`        | which suites to run: `examples`, `ai_generated`, `fuzz`              |
 | `--programs`      | number of fuzz programs                                              |
 | `--seed`          | random seed                                                          |
 
@@ -87,10 +87,11 @@ Options for `bench/collect.py`, for example `make bench BENCH="--programs 500"`:
 
 ## Layout
 
-    mp2-kit/app/Rewrite.hs     the rewriter (all techniques)
-    mp2-kit/app/Analysis.hs    the value analysis: safe accesses
-    mp2-kit/app/Analysis/      CFG, abstract domain, transfer functions, fixpoint solver
-    mp2-kit/src/MicroEbpf/     the kit; Contract.hs and Semantics.hs are extended for
-                               bitmask regions and guard zones
-    mp2-kit/tests/handwritten/ test programs for the value analysis
-    mp2-kit/bench/             measurement and report scripts
+    app/Rewrite.hs             the rewriter (all techniques)
+    app/Analysis.hs            the value analysis: safe accesses
+    app/Analysis/              CFG, abstract domain, transfer functions, fixpoint solver
+    src/MicroEbpf/             the kit; Contract.hs and Semantics.hs are extended for
+                               address-mask regions and guard zones
+    examples/                  the kit's example programs
+    examplesAiGenerated/       test programs for the value analysis
+    bench/                     measurement and report scripts

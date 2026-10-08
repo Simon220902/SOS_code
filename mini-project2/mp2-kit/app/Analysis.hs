@@ -1,24 +1,3 @@
--- | Static analysis of input programs (extension A): which loads and
--- stores provably access the data region in every run, so that the
--- rewriter can omit their checks.
---
--- It is the value analysis of mini-project 1 (CFG with transitions, fixpoint
--- solver with delayed widening and narrowing), on a value domain for
--- micro-eBPF (32-bit words, pointers relative to the data region).
---
--- The modules follow mini-project 1:
---
---   Analysis.Lattice             the Lattice class
---   Analysis.Cfg                 control-flow graph with transitions
---   Analysis.Bound               bounds k*SIZE + c
---   Analysis.Value               the value domain and its operators
---                                (mini-project 1: Ebpf.Interval)
---   Analysis.Compare             narrowing by comparisons
---   Analysis.State               abstract states
---   Analysis.EvaluateTransition  the effect of one edge
---   Analysis.FixpointSolver      the solver
---
--- The rewriter only needs 'safeAccesses'.
 module Analysis
   ( safeAccesses
   , accessOf
