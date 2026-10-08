@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Turn the CSV files of bench/collect.py into LaTeX tables and figures that
 compare the rewriting techniques: baseline, value analysis, value analysis
-with guard zones, bitmask and in-place sandboxing. Every overhead is relative to the original program.
+with guard zones, address mask and in-place sandboxing. Every overhead is relative to the original program.
 
   tables/summary.tex            mean overhead of every technique, examples and fuzz programs
   tables/examples_static.tex    per example: guards and static overhead
   tables/examples_dynamic.tex   per example: dynamic overhead
   figures/examples_static.tex   static overhead per example, bar chart
   figures/examples_dynamic.tex  dynamic overhead per example, bar chart
-  tables/handwritten.tex        the hand-written tests: expected and actual guards, verdicts
+  tables/ai_generated.tex       the programs of examplesAiGenerated: expected and actual guards, verdicts
   tables/fuzz.tex               verdicts, guards and overhead on the fuzz programs
   figures/fuzz_static.tex       box plot of the static overhead of the fuzz programs
   figures/fuzz_dynamic.tex      box plot of the dynamic overhead of the fuzz programs
@@ -47,7 +47,7 @@ TECHNIQUES = [
     ("baseline", CONFIGS["baseline"][3], "Base.", "blue!70!black"),
     ("va", CONFIGS["va"][3], "VA", "orange!90!black"),
     ("va_gz", CONFIGS["va_gz"][3], "VA+GZ", "violet!80!black"),
-    ("bitmask", CONFIGS["bitmask"][3], "Mask", "green!50!black"),
+    ("mask", CONFIGS["mask"][3], "Mask", "green!50!black"),
     ("inplace", CONFIGS["inplace"][3], "In-pl.", "red!60!black"),
 ]
 KEYS = [k for k, *_ in TECHNIQUES]
@@ -56,7 +56,7 @@ GUARDED = ["va", "va_gz", "inplace"]
 SHORT = [s for _, _, s, _ in TECHNIQUES]
 NAMES = [n for _, n, _, _ in TECHNIQUES]
 SHORT_NAMES = ("Base. = baseline, VA = value analysis, VA+GZ = value analysis with guard zones,\n"
-               "Mask = bitmask, In-pl. = in-place sandboxing.")
+               "Mask = address mask, In-pl. = in-place sandboxing.")
 STATIC = r"static overhead ($\#P'/\#P$)"
 DYNAMIC = r"dynamic overhead (steps of $P'$ / steps of $P$)"
 
@@ -176,7 +176,7 @@ def box_plot(comment, values, xlabel, log=False):
 
 
 def expected(prog):
-    """The expected outcome of a hand-written test under the value analysis."""
+    """The expected outcome of a program of examplesAiGenerated under the value analysis."""
     m = re.search(r"expected \(value analysis\): check (\w+)",
                   (ROOT / "examplesAiGenerated" / f"{prog}.asm").read_text())
     return m.group(1) if m else "?"
@@ -197,7 +197,7 @@ def examples(t):
     s, sr = group(3 + len(GUARDED), 2 + len(GUARDED) + n, "static overhead")
     write(TABLES / "examples_static.tex", table(
         "Per example: loads and stores, the guarded ones under the techniques\n"
-        "that leave some unguarded (baseline and bitmask guard every access), and the static\n"
+        "that leave some unguarded (baseline and address mask guard every access), and the static\n"
         "overhead #P'/#P of every technique.\n" + SHORT_NAMES,
         "lr" + "r" * (len(GUARDED) + n),
         [rf" & & {g} & {s} \\", gr + sr,
@@ -221,9 +221,9 @@ def examples(t):
         "Dynamic overhead per example, every technique.", t, "dynamic", DYNAMIC))
 
 
-# ---------------------------------------------------------------- hand-written tests
+# ---------------------------------------------------------------- examplesAiGenerated
 
-def handwritten(t):
+def ai_generated(t):
     body = []
     for p in programs(t):
         v = t[(p, "va")]
@@ -234,8 +234,8 @@ def handwritten(t):
                      "yes" if ok else "NO", verdict])
     n = len(KEYS)
     g, gr = group(3, 2 + n, "guards")
-    write(TABLES / "handwritten.tex", table(
-        "Hand-written tests: the outcome expected under the value analysis (VA exp., from\n"
+    write(TABLES / "ai_generated.tex", table(
+        "Programs of examplesAiGenerated: the outcome expected under the value analysis (VA exp., from\n"
         "the test file), the guarded accesses under every technique (the baseline guards all),\n"
         "whether the value analysis kept or omitted the check as expected (VA ok), and the\n"
         "verdict of sfi-kit test (all techniques).\n"
@@ -277,7 +277,7 @@ def fuzz(t):
     write(FIGURES / "fuzz_dynamic.tex", box_plot(
         "Dynamic overhead of the fuzz programs, every technique\n"
         "(box: quartiles and median; whiskers: minimum and maximum; logarithmic axis,\n"
-        "since under bitmask a run in which P ends in violation can go on for long).",
+        "since under the address mask a run in which P ends in violation can go on for long).",
         dyn, DYNAMIC + ", log scale", log=True))
 
 
@@ -325,7 +325,7 @@ def preview(pdf):
         ("Summary", [TABLES / "summary.tex"]),
         ("Examples", [TABLES / "examples_static.tex", FIGURES / "examples_static.tex",
                       TABLES / "examples_dynamic.tex", FIGURES / "examples_dynamic.tex"]),
-        ("Hand-written tests", [TABLES / "handwritten.tex"]),
+        ("examplesAiGenerated", [TABLES / "ai_generated.tex"]),
         ("Fuzz programs", [TABLES / "fuzz.tex", FIGURES / "fuzz_static.tex", FIGURES / "fuzz_dynamic.tex"])]:
         parts.append(rf"\section*{{{heading}}}")
         for path in items:
@@ -358,16 +358,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pdf", action="store_true", help="also compile preview.tex with pdflatex")
     args = ap.parse_args()
-    ex, hw, fz = load("examples"), load("handwritten"), load("fuzz")
-    if not (ex or hw or fz):
+    ex, ai, fz = load("examples"), load("ai_generated"), load("fuzz")
+    if not (ex or ai or fz):
         sys.exit("no results in bench/results; run bench/collect.py first")
     # the outputs are generated: start from empty folders so that no stale file is left
     for folder in (TABLES, FIGURES):
         shutil.rmtree(folder, ignore_errors=True)
     if ex:
         examples(ex)
-    if hw:
-        handwritten(hw)
+    if ai:
+        ai_generated(ai)
     if fz:
         fuzz(fz)
     if ex or fz:

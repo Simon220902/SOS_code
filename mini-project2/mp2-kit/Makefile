@@ -100,7 +100,7 @@ trace: build require-ex | $(OUT)
 clean:
 	rm -rf $(OUT) fuzz-out out.asm bench/results bench/__pycache__
 
-# Measurements for the report: every technique (baseline, value analysis, bitmask,
+# Measurements for the report: every technique (baseline, value analysis, address mask,
 # in-place sandboxing) on the examples, examplesAiGenerated and fuzz programs; then
 # LaTeX tables and figures.
 # Options go to bench/collect.py, e.g.  make bench BENCH="--programs 500"

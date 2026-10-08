@@ -2,10 +2,10 @@
 """Collect measurements of the rewriter configurations for the report.
 
 Runs every rewriting technique (baseline, value analysis, value analysis with
-guard zones, bitmask, in-place sandboxing) on three suites and writes one CSV file per suite to bench/results/:
+guard zones, address mask, in-place sandboxing) on three suites and writes one CSV file per suite to bench/results/:
 
   examples     the kit's examples (examples/*.asm)
-  handwritten  our own test programs (examplesAiGenerated/*.asm)
+  ai_generated our own test programs (examplesAiGenerated/*.asm)
   fuzz         random programs from `sfi-kit gen`
 
 For every program and configuration it rewrites the program, runs
@@ -42,11 +42,11 @@ CONFIGS = {
     "baseline": ("conditional", "none", [],                "Baseline"),
     "va":       ("conditional", "va",   [],                "Value analysis"),
     "va_gz":    ("conditional", "guardzone", ["--guard-zones"], "Value analysis + guard zones"),
-    "bitmask":  ("bitmask",     "none", [],                "Bitmask"),
+    "mask":     ("bitmask",     "none", [],                "Address mask"),
     "inplace":  ("in-place",    "none", ["--guard-zones"], "In-place sandboxing"),
 }
 
-# (program, guard) pairs that are not run: under bitmask, scan_zero does not
+# (program, guard) pairs that are not run: under the address mask, scan_zero does not
 # end in the runs in which the original ends in violation, so every such
 # state costs the full step budget of the rewritten program (the test takes
 # more than ten minutes and every such run is inconclusive anyway).
@@ -64,7 +64,7 @@ ACCESS = re.compile(r"^\s*(ldxw|stxw)\b", re.M)
 GUARD = {
     # every conditional guard contains exactly one  jlt rN, r11, <stub>
     "conditional": re.compile(r"^jlt r\d+, r11, ", re.M),
-    # every bitmask guard contains exactly one  and r13, r12
+    # every address-mask guard contains exactly one  and r13, r12
     "bitmask": re.compile(r"^and r13, r12$", re.M),
     # in-place sandboxing uses the conditional guard (none for accesses via r10)
     "in-place": re.compile(r"^jlt r\d+, r11, ", re.M),
@@ -136,17 +136,17 @@ def run_one(job):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--suites", default="examples,handwritten,fuzz")
+    ap.add_argument("--suites", default="examples,ai_generated,fuzz")
     ap.add_argument("--configs", default=",".join(CONFIGS),
                     help=f"comma-separated, from: {', '.join(CONFIGS)}")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--seed", type=int, default=1, help="seed of the initial states and of the fuzz programs")
     ap.add_argument("--inputs", default="examples/inputs.txt", help="extra hand-written initial states")
     ap.add_argument("-n", "--states", type=int, default=1000, help="initial states per example")
-    ap.add_argument("--hw-states", type=int, default=300, help="initial states per hand-written test")
-    ap.add_argument("--hw-fuel", type=int, default=20000,
-                    help="step budget of the original for the hand-written tests (some loop for a long time)")
-    ap.add_argument("--hw-overhead", type=int, default=10)
+    ap.add_argument("--ai-states", type=int, default=300, help="initial states per program of examplesAiGenerated")
+    ap.add_argument("--ai-fuel", type=int, default=20000,
+                    help="step budget of the original for examplesAiGenerated (some loop for a long time)")
+    ap.add_argument("--ai-overhead", type=int, default=10)
     ap.add_argument("--programs", type=int, default=200, help="number of fuzz programs")
     ap.add_argument("--fuzz-states", type=int, default=100, help="initial states per fuzz program")
     args = ap.parse_args()
@@ -165,10 +165,10 @@ def main():
     if "examples" in suites:
         programs["examples"] = (sorted((ROOT / "examples").glob("*.asm")),
                                 ["-n", str(args.states), "--seed", str(args.seed), *inputs])
-    if "handwritten" in suites:
-        programs["handwritten"] = (sorted((ROOT / "examplesAiGenerated").glob("*.asm")),
-                                   ["-n", str(args.hw_states), "--seed", str(args.seed),
-                                    "--fuel", str(args.hw_fuel), "--overhead", str(args.hw_overhead), *inputs])
+    if "ai_generated" in suites:
+        programs["ai_generated"] = (sorted((ROOT / "examplesAiGenerated").glob("*.asm")),
+                                    ["-n", str(args.ai_states), "--seed", str(args.seed),
+                                     "--fuel", str(args.ai_fuel), "--overhead", str(args.ai_overhead), *inputs])
     if "fuzz" in suites:
         gen = WORK / "fuzz" / "programs"
         if gen.exists():

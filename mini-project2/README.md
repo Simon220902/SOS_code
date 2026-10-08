@@ -19,7 +19,7 @@ All commands are run from `mp2-kit/`.
 | Baseline                      | `conditional` | `none`      |                  |
 | Value analysis                | `conditional` | `va`        |                  |
 | Value analysis + guard zones  | `conditional` | `guardzone` | `--guard-zones`  |
-| Bitmask                       | `bitmask`     | `none`      |                  |
+| Address mask                  | `bitmask`     | `none`      |                  |
 | In-place sandboxing           | `in-place`    | `none`      | `--guard-zones`  |
 
 The techniques that rely on guard zones must be tested with `--guard-zones`.
@@ -78,8 +78,8 @@ Options for `bench/collect.py`, for example `make bench BENCH="--programs 500"`:
 
 | Option            | Meaning                                                              |
 |-------------------|----------------------------------------------------------------------|
-| `--configs`       | which techniques to run: `baseline`, `va`, `va_gz`, `bitmask`, `inplace` |
-| `--suites`        | which suites to run: `examples`, `handwritten`, `fuzz`               |
+| `--configs`       | which techniques to run: `baseline`, `va`, `va_gz`, `mask`, `inplace` |
+| `--suites`        | which suites to run: `examples`, `ai_generated`, `fuzz`              |
 | `--programs`      | number of fuzz programs                                              |
 | `--seed`          | random seed                                                          |
 
@@ -91,7 +91,7 @@ Options for `bench/collect.py`, for example `make bench BENCH="--programs 500"`:
     mp2-kit/app/Analysis.hs        the value analysis: safe accesses
     mp2-kit/app/Analysis/          CFG, abstract domain, transfer functions, fixpoint solver
     mp2-kit/src/MicroEbpf/         the kit; Contract.hs and Semantics.hs are extended for
-                                   bitmask regions and guard zones
+                                   address-mask regions and guard zones
     mp2-kit/examples/              the kit's example programs
     mp2-kit/examplesAiGenerated/   test programs for the value analysis
     mp2-kit/bench/                 measurement and report scripts
