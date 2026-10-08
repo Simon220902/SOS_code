@@ -29,6 +29,7 @@ import qualified Data.IntMap.Strict as IM
 import Ebpf.Asm (Program)
 import MicroEbpf.Contract
 import MicroEbpf.Semantics
+import Data.List (foldl')
 
 data Verdict
   = Pass

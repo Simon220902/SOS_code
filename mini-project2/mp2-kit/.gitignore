@@ -3,3 +3,5 @@ fuzz-out/
 out/
 *.o
 *.hi
+bench/results/
+__pycache__/

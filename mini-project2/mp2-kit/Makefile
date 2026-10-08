@@ -33,7 +33,7 @@ RW  = $(shell cabal -v0 list-bin sfi-rewrite) $(GUARD) $(VA)
 GZ  = $(if $(filter guardzone,$(VA))$(filter in-place,$(GUARD)),--guard-zones)
 KIT = $(shell cabal -v0 list-bin sfi-kit)
 
-.PHONY: all build test-all test show check-all fuzz trace clean require-ex
+.PHONY: all build test-all test show check-all fuzz trace clean require-ex  bench bench-report
 
 all: test-all
 
@@ -98,4 +98,15 @@ trace: build require-ex | $(OUT)
 	@$(KIT) run $(GZ) --trace --init $(INIT) $(OUT)/$(EX).asm
 
 clean:
-	rm -rf $(OUT) fuzz-out out.asm
+	rm -rf $(OUT) fuzz-out out.asm bench/results bench/__pycache__
+
+# Measurements for the report: every technique (baseline, value analysis, bitmask,
+# in-place sandboxing) on the examples, tests/handwritten and fuzz programs; then
+# LaTeX tables and figures.
+# Options go to bench/collect.py, e.g.  make bench BENCH="--programs 500"
+bench:
+	python3 bench/collect.py $(BENCH)
+	python3 bench/report.py --pdf
+
+bench-report:
+	python3 bench/report.py --pdf
