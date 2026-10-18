@@ -37,14 +37,18 @@ byteWidthOf B16 = 2
 byteWidthOf B32 = 4
 byteWidthOf B64 = 8
 
+withinMemBounds :: BSize -> MemoryOffset -> Bool
+withinMemBounds bsize offset =
+  -stackSize <= fromIntegral offset && offset < fromIntegral (byteWidthOf bsize) - 1
+
 evalStore :: SecurityLevel -> BSize -> Reg -> Maybe MemoryOffset -> RegImm -> State -> State
-evalStore pc bsize (Reg 10) (Just offset) src s | -stackSize <= fromIntegral offset && offset < 0 =
+evalStore pc bsize (Reg 10) (Just offset) src s | withinMemBounds bsize offset =
   -- Here if it is a proper address (wrt. bsize), then it simply writes the join of pc and srcRegImm to those affected "bytes"
   foldl (\ s i -> s {mem = insert (stackSize + fromIntegral offset + i) level (mem s)}) s [0..(byteWidthOf bsize)-1]
   -- setReg r v s = s { regs = insert r v (regs s) }
   where
     level = join pc (regOrImmLevel s src)
-evalStore pc _ baseReg _ src s = 
+evalStore pc _ baseReg _ src s =
   -- Here we want if either pc, dst or src is secret then the whole memory becomes secret.
   case join pc (join (regLevel s baseReg) (regOrImmLevel s src)) of
     High -> s {mem = mem highState} -- if the update in anyway was secret all of memory becomes secret
@@ -57,9 +61,9 @@ evalLoad pc bsize dstReg baseReg moffset s =
     memLevel =
       foldl (\ acc i -> join acc $ findWithDefault Low i (mem s)) Low $
         (case (baseReg, moffset) of
-          ((Reg 10), (Just offset)) | -stackSize <= fromIntegral offset && offset < 0 ->
+          ((Reg 10), (Just offset)) | withinMemBounds bsize offset ->
             -- If it is reg 10 we know something specific about it...
-            [stackSize + fromIntegral offset .. stackSize + fromIntegral offset + byteWidthOf bsize - 1]
+            [stackSize + fromIntegral offset .. stackSize + fromIntegral offset + (byteWidthOf bsize) - 1]
           _ ->
             -- Otherwise the question just is whether there is any secret in memory..
             [0..stackSize-1])
