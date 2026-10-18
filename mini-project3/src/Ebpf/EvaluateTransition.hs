@@ -39,7 +39,7 @@ byteWidthOf B64 = 8
 
 withinMemBounds :: BSize -> MemoryOffset -> Bool
 withinMemBounds bsize offset =
-  -stackSize <= fromIntegral offset && offset < fromIntegral (byteWidthOf bsize) - 1
+  -stackSize <= fromIntegral offset && offset < -(fromIntegral (byteWidthOf bsize) - 1)
 
 evalStore :: SecurityLevel -> BSize -> Reg -> Maybe MemoryOffset -> RegImm -> State -> State
 evalStore pc bsize (Reg 10) (Just offset) src s | withinMemBounds bsize offset =
