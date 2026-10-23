@@ -43,26 +43,27 @@ choose (elm:rest) = (elm, rest)
 -- and finally narrowing (bounded number of times)
 solve :: State -> [Label] -> CFG -> Map Label State
 solve entryState labels cfg =
-  solveHelper entryState successors labels transitions (initstate entryState labels)
+  solveHelper entryState successors labels transitions pcAt (initstate entryState labels)
   where
     transitions = generateTransitions cfg
     successors = generateSuccessors cfg
+    pcAt = pc cfg (calculateCD cfg)
 
 -- solveHelper iterates all labels that need it (a bounded number of times, i.e. the number of labels )
 -- then it goes on to use widening for labels that have been updated more than that, until stabilized
-solveHelper :: State -> Map Label [Label] -> [Label] -> Transitions -> Map Label State -> Map Label State
-solveHelper _ _ [] _ states = states
-solveHelper entryState successors labels transitions states =
+solveHelper :: State -> Map Label [Label] -> [Label] -> Transitions -> (Map Label State -> Label -> SecurityLevel) -> Map Label State -> Map Label State
+solveHelper _ _ [] _ _ states = states
+solveHelper entryState successors labels transitions pcAt states =
   let (label, labels') = choose labels
       oldState = lookup' label states
-      fresh = step transitions (findWithDefault [] label transitions) states
+      fresh = step pcAt (findWithDefault [] label transitions) states
       -- entry has no real predecessors, so it's special-cased to always re-include its ABI seed
       -- rather than collapsing to bottom the moment it's (re)processed.
       incoming = if label == entryLabel then bigUnion [entryState, fresh] else fresh
       newState = bigUnion [oldState, incoming]
       states' = insert label newState states
       labels'' = if oldState == newState then labels' else findWithDefault [] label successors ++ labels'
-  in solveHelper entryState successors labels'' transitions states'
+  in solveHelper entryState successors labels'' transitions pcAt states'
 
 bigUnion :: [State] -> State
 bigUnion = foldl joinState emptyState
@@ -73,14 +74,11 @@ bigUnion = foldl joinState emptyState
       }
 
 -- apply each transition to the state of the label and union the result
-step :: Transitions -> [(Trans, Label)] -> Map Label State -> State
-step transitions incoming states =
-  bigUnion [ evaluateTransition (pc' fromLabel) predState trans
+-- pcAt gives the pc of a label given the current states
+step :: (Map Label State -> Label -> SecurityLevel) -> [(Trans, Label)] -> Map Label State -> State
+step pcAt incoming states =
+  bigUnion [ evaluateTransition (pcAt states fromLabel) predState trans
            | (trans, fromLabel) <- incoming
            , let predState = lookup' fromLabel states
            , predState /= emptyState
            ]
-  where 
-    cd' = calculateCD transitions
-    pc' :: Label -> SecurityLevel
-    pc' label = pc transitions cd' states label
