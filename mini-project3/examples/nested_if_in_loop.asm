@@ -2,6 +2,9 @@
 ;; The loop counter is updated after the inner join, so it stays Low.
 ;; run: --regs 1
 ;; expect: pc High only at 4; at exit r3, r0 High; r2 Low
+;; expect-pc-high: 4
+;; expect-high: r0 r3
+;; expect-low: r2
 mov r2, 4
 mov r3, 0
 jeq r2, 0, +4           ; 2 -> 7 loop test

@@ -2,6 +2,8 @@
 ;; make anything more secret), but a load through one reads the join of the whole stack.
 ;; run: --regs 1
 ;; expect (at exit): r3 High; r4 Low
+;; expect-high: r3
+;; expect-low: r4
 stxdw [r10 + -8], r1    ; one secret slot
 mov r2, r10
 add r2, -16

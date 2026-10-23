@@ -3,6 +3,8 @@
 ;; so the implicit flow continues into m.
 ;; run: --regs 1
 ;; expect: pc High at 3 and 5; at exit r2, r3 High
+;; expect-pc-high: 3 5
+;; expect-high: r2 r3
 mov r2, 0
 mov r3, 0
 jeq r1, 0, +1           ; 2 -> 4

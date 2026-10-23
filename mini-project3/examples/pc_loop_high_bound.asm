@@ -3,6 +3,9 @@
 ;; Code after the loop runs under a Low pc again (the analysis is termination-insensitive).
 ;; run: --regs 1
 ;; expect: pc High at 1..4; at exit r2, r0 High; r3 Low
+;; expect-pc-high: 1 2 3 4
+;; expect-high: r0 r2
+;; expect-low: r3
 mov r2, 0
 jeq r1, 0, +3           ; 1 -> 5 loop test
 add r2, 1               ; 2

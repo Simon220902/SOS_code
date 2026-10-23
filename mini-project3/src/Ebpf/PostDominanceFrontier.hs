@@ -28,14 +28,12 @@ type Conditions = Map Label (Reg, RegImm)
 -- b has a successor s such that n post-dominates s, but n does not strictly
 -- post-dominate b.
 calculateCD :: CFG -> CD
-calculateCD cfg = Map.unionWith Set.union noDependencies dependencies
+calculateCD cfg = dependencies
   where
     succs = successors cfg
     pdom = postDominators succs
     pdomOf n = Map.findWithDefault (Set.singleton n) n pdom
     strictPdomOf n = Set.delete n (pdomOf n)
-
-    noDependencies = Map.map (const Set.empty) succs
 
     dependencies = Map.fromListWith Set.union
       [(n, Set.singleton b) |
@@ -61,6 +59,7 @@ conditions cfg = Map.fromList [(b, (r, ri)) | (b, Assert _ r ri, _) <- Set.toLis
 -- pdom(n) = {n} ∪ ⋂ { pdom(s) | s ∈ succ(n) }
 -- Exits start at {n}, everything else at the full label set, and we iterate
 -- down to the greatest fixpoint.
+-- pdom(n) = all labels a run "can" visit from n
 postDominators :: Successors -> Map Label (Set Label)
 postDominators succs = fixpoint (Map.mapWithKey initial succs)
   where

@@ -2,6 +2,7 @@
 ;; about h actually leaks, but the analysis only looks at levels, not values.
 ;; run: --regs 1
 ;; expect (at exit): r2, r3, r4, r5 High (false positives)
+;; expect-high: r2 r3 r4 r5
 mov r2, r1
 xor r2, r1      ; h ^ h = 0
 mov r3, r1

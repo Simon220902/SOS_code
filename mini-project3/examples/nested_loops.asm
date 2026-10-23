@@ -2,6 +2,9 @@
 ;; The inner loop has a constant bound but runs under the outer loop's High pc.
 ;; run: --regs 1
 ;; expect: pc High at 1..8, Low at 9..11; at exit r2, r3, r0 High; r4 Low
+;; expect-pc-high: 1 2 3 4 5 6 7 8
+;; expect-high: r0 r2 r3
+;; expect-low: r4
 mov r3, 0
 jeq r1, 0, +7           ; 1 -> 9 outer test
 mov r2, 2               ; 2

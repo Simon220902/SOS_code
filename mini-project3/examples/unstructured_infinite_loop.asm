@@ -6,6 +6,8 @@
 ;; dependent on itself (like a loop head), so the branch itself gets a High pc.
 ;; run: --regs 1
 ;; expect: pc High at 0..1, Low at 2..3; at exit r2 Low
+;; expect-pc-high: 0 1
+;; expect-low: r2
 jeq r1, 0, +1           ; 0 -> 2
 ja -1                   ; 1 -> 1 spins forever
 mov r2, 1               ; 2

@@ -2,6 +2,9 @@
 ;; The loop test is public, so pc stays Low; acc is High through an explicit flow only.
 ;; run: --regs 1
 ;; expect: pc Low everywhere; at exit r3 High; r2, r0 Low
+;; expect-pc-high:
+;; expect-high: r3
+;; expect-low: r0 r2
 mov r2, 10              ; i
 mov r3, 0               ; acc
 jeq r2, 0, +3           ; 2 -> 6

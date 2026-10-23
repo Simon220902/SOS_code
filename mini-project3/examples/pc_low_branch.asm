@@ -2,6 +2,8 @@
 ;; pc stays Low everywhere.
 ;; run: --regs 1
 ;; expect: pc Low everywhere; at exit r3 Low
+;; expect-pc-high:
+;; expect-low: r0 r3
 jeq r2, 0, +2           ; 0 -> 3
 mov r3, 1               ; 1
 ja +1                   ; 2 -> 4

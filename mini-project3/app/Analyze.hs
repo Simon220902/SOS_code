@@ -8,7 +8,8 @@ import qualified System.Environment as Sys
 import System.Exit (exitFailure)
 import Text.Printf (printf)
 import Text.Read (readMaybe)
-import Data.List (intercalate)
+import Data.List (intercalate, isPrefixOf)
+import Control.Monad (unless)
 
 import Data.Text.Display (display)
 
@@ -45,6 +46,13 @@ main = do
                 [] -> entryAt l -- exit instruction: nothing changes
                 ts -> bigUnion [evaluateTransition (pcAt l) (entryAt l) t | t <- ts]
           mapM_ (printLabel prog pcAt entryAt exitAt) labels
+          src <- readFile ebpfFile
+          let results = [(l, ok) | l <- lines src, Just ok <- [check pcAt (exitAt (last labels)) labels l]]
+              failed = [l | (l, False) <- results]
+          mapM_ (putStrLn . ("FAIL " ++) . drop 3) failed
+          unless (null results) $
+            printf "checks: %d/%d passed\n" (length results - length failed) (length results)
+          unless (null failed) exitFailure
     _ -> do
       putStrLn "Usage: cabal run mini-project3 -- <EBPF_FILE> [--regs LIST] [--mem LIST]"
       putStrLn "  LIST is comma separated indices or ranges, e.g. --regs 1,2 --mem 0-7,500"
@@ -65,6 +73,24 @@ parseList hi l = concat <$> mapM item (words (map (\c -> if c == ',' then ' ' el
       (a, [])    -> readMaybe a >>= \x -> range x x
       (a, _ : b) -> do { x <- readMaybe a; y <- readMaybe b; range x y }
     range x y = if 0 <= x && x <= y && y <= hi then Just [x .. y] else Nothing
+
+-- Checks one ";; expect-..." line of the source, Nothing if it isn't one:
+--   ;; expect-pc-high: 2 3 4    exactly these labels have a High pc (empty: none)
+--   ;; expect-high: r0 m504-511  these are High in the exit state of the last label
+--   ;; expect-low: r3 m0-7       these are Low there
+-- rN is a register, mA-B (or mA) stack bytes. A malformed line fails.
+check :: (Label -> SecurityLevel) -> State -> [Label] -> String -> Maybe Bool
+check pcAt s labels line = case words line of
+  (";;" : "expect-pc-high:" : ls) -> Just ((Set.fromList <$> mapM readMaybe ls) == Just highPcs)
+  (";;" : "expect-high:" : xs) -> Just (maybe False (all (== High)) (concat <$> mapM levels xs))
+  (";;" : "expect-low:" : xs) -> Just (maybe False (all (== Low)) (concat <$> mapM levels xs))
+  _ | ";; expect-" `isPrefixOf` line -> Just False -- typo in the key
+  _ -> Nothing
+  where
+    highPcs = Set.fromList [l | l <- labels, pcAt l == High]
+    levels ('r' : n) = (\i -> [regLevel s (Reg i)]) <$> readMaybe n
+    levels ('m' : r) = map (\i -> Map.findWithDefault Low i (mem s)) <$> parseList (stackSize - 1) r
+    levels _ = Nothing
 
 -- The entry state is only printed when it differs from the previous label's exit state
 -- (after a jump or at a join point), separated by "--"; otherwise they share one print.
