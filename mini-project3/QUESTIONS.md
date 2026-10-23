@@ -9,3 +9,14 @@ How can we meaningfully test it?
 Example programs
 
 Shocwcase flow-sensitive!!!
+
+Also showcasing how we implemented memory model etc.
+
+Example programs:
+- Simple aritmetic programs
+- Simple memory programs...
+
+- Simple PC program (if h then ... else ...) (loop h then ... else ...)
+- More complicated PC program (nested ifs-and-loops)
+
+- Unstructured control-flow how does that interact with the post-dominance...

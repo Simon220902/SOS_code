@@ -1,5 +1,6 @@
 module Ebpf.PostDominanceFrontier
   ( CD
+  , pcDependents
   , calculateCD
   , pc
   )
@@ -101,6 +102,12 @@ dependsOn cd n = go Set.empty (deps n)
       Just (b, rest)
         | b `Set.member` seen -> go seen rest
         | otherwise           -> go (Set.insert b seen) (rest `Set.union` deps b)
+
+pcDependents :: CFG -> CD -> Map Label [Label]
+pcDependents cfg cd = Map.fromListWith (++)
+  [(b, successorsOf succs n) | n <- Map.keys cd, b <- Set.toList (dependsOn cd n)]
+  where
+    succs = successors cfg
 
 -- The security level of the condition at branch b, i.e. the join of the levels
 -- of its two operands in the state at b.
