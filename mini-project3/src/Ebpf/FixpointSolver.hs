@@ -10,6 +10,8 @@ where
 
 import Prelude hiding (and, or)
 import Data.Map (Map, empty, insert, insertWith, unionWith, findWithDefault, fromList)
+import Data.Set (Set)
+import qualified Data.Set as Set
 
 import Ebpf.Cfg (CFG, Label, Trans)
 
@@ -44,19 +46,18 @@ choose (elm:rest) = (elm, rest)
 -- and finally narrowing (bounded number of times)
 solve :: State -> [Label] -> CFG -> Map Label State
 solve entryState labels cfg =
-  solveHelper pcDep entryState successors labels transitions pcAt (initstate entryState labels)
+  solveHelper cd entryState successors labels transitions pcAt (initstate entryState labels)
   where
     transitions = generateTransitions cfg
     successors = generateSuccessors cfg
     cd = calculateCD cfg
     pcAt = pc cfg cd
-    pcDep = pcDependents cfg cd
 
 -- solveHelper iterates all labels that need it (a bounded number of times, i.e. the number of labels )
 -- then it goes on to use widening for labels that have been updated more than that, until stabilized
-solveHelper :: Map Label [Label] -> State -> Map Label [Label] -> [Label] -> Transitions -> (Map Label State -> Label -> SecurityLevel) -> Map Label State -> Map Label State
+solveHelper :: Map Label (Set Label) -> State -> Map Label [Label] -> [Label] -> Transitions -> (Map Label State -> Label -> SecurityLevel) -> Map Label State -> Map Label State
 solveHelper _ _ _ [] _ _ states = states
-solveHelper pcDep entryState successors labels transitions pcAt states =
+solveHelper cd entryState successors labels transitions pcAt states =
   let (label, labels') = choose labels
       oldState = lookup' label states
       fresh = step pcAt (findWithDefault [] label transitions) states
@@ -65,8 +66,11 @@ solveHelper pcDep entryState successors labels transitions pcAt states =
       incoming = if label == entryLabel then bigUnion [entryState, fresh] else fresh
       newState = bigUnion [oldState, incoming]
       states' = insert label newState states
-      labels'' = if oldState == newState then labels' else (findWithDefault [] label successors) ++ labels' ++ (findWithDefault [] label pcDep)
-  in solveHelper pcDep entryState successors labels'' transitions pcAt states'
+      -- if label is a branch, the pc of every label it controls reads its state,
+      -- and that pc is used on the edges out of those labels
+      pcAffected = concatMap (\n -> findWithDefault [] n successors) (Set.toList (findWithDefault Set.empty label cd))
+      labels'' = if oldState == newState then labels' else findWithDefault [] label successors ++ labels' ++ pcAffected
+  in solveHelper cd entryState successors labels'' transitions pcAt states'
 
 bigUnion :: [State] -> State
 bigUnion = foldl joinState emptyState

@@ -1,6 +1,5 @@
 module Ebpf.PostDominanceFrontier
   ( CD
-  , pcDependents
   , calculateCD
   , pc
   )
@@ -17,6 +16,7 @@ import Ebpf.State
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 
+-- For each branch label, the labels it controls (see calculateCD).
 type CD = Map Label (Set Label)
 
 type Successors = Map Label [Label]
@@ -24,22 +24,34 @@ type Successors = Map Label [Label]
 -- The operands compared by the conditional jump at each branch label.
 type Conditions = Map Label (Reg, RegImm)
 
--- CD(n) is the set of branch labels b that n is control dependent on, i.e.
--- b has a successor s such that n post-dominates s, but n does not strictly
--- post-dominate b.
+-- CD(b) is the set of labels whose execution branch b decides, directly or
+-- transitively. n depends directly on b when b has a successor s such that n
+-- post-dominates s, but n does not strictly post-dominate b. If n is itself a
+-- branch, everything that depends on n also depends on b.
 calculateCD :: CFG -> CD
-calculateCD cfg = dependencies
+calculateCD cfg = Map.map transitiveClosure direct
   where
     succs = successors cfg
     pdom = postDominators succs
     pdomOf n = Map.findWithDefault (Set.singleton n) n pdom
     strictPdomOf n = Set.delete n (pdomOf n)
 
-    dependencies = Map.fromListWith Set.union
-      [(n, Set.singleton b) |
+    direct = Map.fromListWith Set.union
+      [(b, pdomOf s `Set.difference` strictPdomOf b) |
          b <- Map.keys (conditions cfg),
-         s <- successorsOf succs b,
-         n <- Set.toList (pdomOf s `Set.difference` strictPdomOf b)]
+         s <- successorsOf succs b]
+
+    directOf l = Map.findWithDefault Set.empty l direct
+
+    -- a search that skips labels it has already seen, since CD can be cyclic
+    -- (in a loop, 1 ∈ CD(2) and 2 ∈ CD(1))
+    transitiveClosure = go Set.empty
+      where
+        go seen todo = case Set.minView todo of
+          Nothing -> seen
+          Just (n, rest)
+            | n `Set.member` seen -> go seen rest
+            | otherwise           -> go (Set.insert n seen) (rest `Set.union` directOf n)
 
 -- Every label appears as a key, exits with [].
 successors :: CFG -> Successors
@@ -82,31 +94,13 @@ postDominators succs = fixpoint (Map.mapWithKey initial succs)
       in if pdom' == pdom then pdom else fixpoint pdom'
 
 
--- pc(n) = ⊔ { level(b) ⊔ pc(b) | b ∈ CD(n) }
--- CD can be cyclic (in a loop, 1 ∈ CD(2) and 2 ∈ CD(1)), so recursing on pc
--- would never stop. Unfolding the recursion gives the same thing as joining
--- level(b) over every branch n transitively depends on, which we can compute
--- by a search that skips branches it has already seen.
+-- pc(n) = ⊔ { level(b) | n ∈ CD(b) }
+-- CD is already transitively closed, so this covers the branches n depends on
+-- through other branches too.
 pc :: CFG -> CD -> Map Label State -> Label -> SecurityLevel
 pc cfg cd states n =
-  foldr (join . level (conditions cfg) states) bottom (dependsOn cd n)
-
--- All branches n transitively depends on, i.e. the transitive closure CD⁺(n).
-dependsOn :: CD -> Label -> Set Label
-dependsOn cd n = go Set.empty (deps n)
-  where
-    deps l = Map.findWithDefault Set.empty l cd
-    go seen todo = case Set.minView todo of
-      Nothing -> seen
-      Just (b, rest)
-        | b `Set.member` seen -> go seen rest
-        | otherwise           -> go (Set.insert b seen) (rest `Set.union` deps b)
-
-pcDependents :: CFG -> CD -> Map Label [Label]
-pcDependents cfg cd = Map.fromListWith (++)
-  [(b, successorsOf succs n) | n <- Map.keys cd, b <- Set.toList (dependsOn cd n)]
-  where
-    succs = successors cfg
+  foldr (join . level (conditions cfg) states) bottom
+    [b | (b, dependents) <- Map.toList cd, n `Set.member` dependents]
 
 -- The security level of the condition at branch b, i.e. the join of the levels
 -- of its two operands in the state at b.
