@@ -4,11 +4,10 @@ module Ebpf.EvaluateTransition
 where
 
 import Prelude hiding (and, or)
-import Data.List (nub)
 import Data.Map (insert, findWithDefault)
 
 import Ebpf.Asm
-import Ebpf.Cfg (Trans(..), r0)
+import Ebpf.Cfg (Trans(..))
 import Ebpf.Lattice (join)
 import Ebpf.SecurityLevel
 import Ebpf.State
@@ -44,7 +43,7 @@ withinMemBounds bsize offset =
 evalStore :: SecurityLevel -> BSize -> Reg -> Maybe MemoryOffset -> RegImm -> State -> State
 evalStore pc bsize (Reg 10) (Just offset) src s | withinMemBounds bsize offset =
   -- Here if it is a proper address (wrt. bsize), then it simply writes the join of pc and srcRegImm to those affected "bytes"
-  foldl (\ s i -> s {mem = insert (stackSize + fromIntegral offset + i) level (mem s)}) s [0..(byteWidthOf bsize)-1]
+  foldl (\ s' i -> s' {mem = insert (stackSize + fromIntegral offset + i) level (mem s')}) s [0..(byteWidthOf bsize)-1]
   -- setReg r v s = s { regs = insert r v (regs s) }
   where
     level = join pc (regOrImmLevel s src)
@@ -70,7 +69,7 @@ evalLoad pc bsize dstReg baseReg moffset s =
     level = join pc (join (regLevel s baseReg) memLevel)
 
 evaluateTransition :: SecurityLevel -> State -> Trans -> State
-evaluateTransition pc s Unconditional = s
+evaluateTransition _  s Unconditional = s
 evaluateTransition pc s (NonCF instr) = case instr of
   Binary bsize binAlu reg regimm    -> evalBinary pc bsize binAlu reg regimm s
   Unary bsize unAlu reg             -> evalUnary pc bsize unAlu reg s
@@ -78,13 +77,13 @@ evaluateTransition pc s (NonCF instr) = case instr of
   Store bsize baseReg moffset src   -> evalStore pc bsize baseReg moffset src s
   Load bsize dstReg baseReg moffset -> evalLoad pc bsize dstReg baseReg moffset s
   
-  LoadImm reg imm                   -> undefined
-  LoadMapFd reg _                   -> undefined
+  LoadImm _ _                   -> undefined
+  LoadMapFd _ _                   -> undefined
   LoadAbs _ _                       -> undefined
   LoadInd _ _ _                     -> undefined
   Call _                            -> undefined
   -- unreachable given how Ebpf.Cfg builds the CFG.
   Jmp _                             -> undefined
-  JCond {}                          -> undefined
+  JCond _ _ _ _                     -> undefined
   Exit                              -> undefined
-evaluateTransition pc s (Assert jcmp reg regimm) = s -- for now I think this will be handled in pc?
+evaluateTransition _ s (Assert _ _ _) = s -- for now I think this will be handled in pc?
